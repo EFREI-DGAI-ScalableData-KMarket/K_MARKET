@@ -149,6 +149,11 @@ services:
       # Paiement (REST) : encaissement de la Saga (POST /payments), puis commit du
       # stock et passage à "paid" (ou release + "payment_failed" si refus).
       PAYMENT_BASE_URL: http://payment-service:8003/v1
+      BATCH_EXPORT_ENABLED: "true"
+      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ENDPOINT: http://minio:9000
     ports:
       - "127.0.0.1:8001:8001"
     depends_on:
@@ -440,11 +445,18 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       SPARK_MASTER_HOST: spark-master
+      BATCH_EXPORT_ENABLED: "true"
+      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ENDPOINT: http://minio:9000
+      SPARK_SUBMIT_OPTS: "-Divy.home=/tmp/spark-ivy"
     ports:
       - "127.0.0.1:7077:7077"   # URL du master (spark://spark-master:7077)
       - "127.0.0.1:8081:8080"   # interface web du master
     volumes:
       - ./spark:/opt/spark-apps:ro
+      - ./data-pipeline:/opt/spark/jobs
 
   spark-worker:
     image: apache/spark:3.5.9-scala2.12-java17-python3-r-ubuntu
