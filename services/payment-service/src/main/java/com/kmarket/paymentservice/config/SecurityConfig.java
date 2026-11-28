@@ -53,7 +53,11 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // Public endpoints (context-path /v1 is stripped from these matchers)
-                        .requestMatchers("/health").permitAll()
+                        .requestMatchers(
+                                "/health",
+                                "/actuator/health",
+                                "/actuator/prometheus"
+                        ).permitAll()
                         // Swagger UI + OpenAPI docs
                         .requestMatchers(
                                 "/swagger-ui.html", "/swagger-ui/**",

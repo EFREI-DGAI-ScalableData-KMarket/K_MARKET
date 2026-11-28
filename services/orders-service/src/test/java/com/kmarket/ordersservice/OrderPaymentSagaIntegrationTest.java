@@ -131,7 +131,7 @@ class OrderPaymentSagaIntegrationTest {
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
-                        .isEqualTo(HttpStatus.PAYMENT_REQUIRED));
+                        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT));
 
         var order = orderRepository.findAll().get(0);
         assertThat(order.getStatus()).isEqualTo("payment_failed");

@@ -317,7 +317,7 @@ public class OrderService {
             case DECLINED -> {
                 compensateReleaseStock(orderId);
                 self.transition(orderId, OrderStatus.PAYMENT_FAILED);
-                throw new ApiException(HttpStatus.PAYMENT_REQUIRED,
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
                         "PAYMENT_FAILED",
                         "Payment was declined for order " + orderId
                                 + "; the stock reservation has been released");
