@@ -216,10 +216,10 @@ public class OrderService {
 
         // Price the order by calling the Catalog BEFORE opening any DB transaction (Tx boundaries
         // stay short; no HTTP call is ever made while a DB transaction is held).
-        PricedOrder priced = priceLines(request);
+        PricedOrder pricedOrderLine = priceLines(request);
 
         // Tx1: persist the order as pending (or return the existing one on idempotent replay).
-        PersistResult persisted = self.persistPendingOrder(idempotencyKey, request, priced);
+        PersistResult persisted = self.persistPendingOrder(idempotencyKey, request, pricedOrderLine);
         if (persisted.replay()) {
             // A replay is not necessarily a completed Saga: resume it from the persisted
             // status so a retry after an interruption/restart finishes the flow safely
