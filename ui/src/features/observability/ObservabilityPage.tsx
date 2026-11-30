@@ -1,5 +1,5 @@
 import { Badge, Notice } from '../../ui/ui';
-import { useHealth, type Health, type PromAlert } from './api';
+import { alertKey, useHealth, type Circuit, type Health, type PromAlert } from './api';
 
 /** Composants suivis (jobs de prometheus.yml). */
 /** http : API (débit, erreurs, latence) ; outbox : relais sans trafic HTTP (file d'attente) ; kafka : broker (débit, lag). */
@@ -8,6 +8,10 @@ const COMPONENTS: { job: string; label: string; tech: string; kind: Kind }[] = [
   { job: 'gateway', label: 'API Gateway', tech: 'Traefik', kind: 'http' },
   { job: 'catalog-service', label: 'Service Catalogue', tech: 'GraphQL · MongoDB', kind: 'http' },
   { job: 'stock-service', label: 'Service Stock', tech: 'REST · PostgreSQL', kind: 'http' },
+  { job: 'orders-service', label: 'Service Commandes', tech: 'REST · PostgreSQL · saga', kind: 'http' },
+  { job: 'payment-service', label: 'Service Paiement', tech: 'REST · PostgreSQL', kind: 'http' },
+  { job: 'auth-service', label: 'Service Auth', tech: 'REST · JWT', kind: 'http' },
+  { job: 'dashboard', label: 'Service Tableau de bord', tech: 'REST · résultats du temps réel', kind: 'http' },
   // Pas une API : il lit inventory.outbox et publie dans Kafka. Pas de débit HTTP, mais une file d'attente.
   { job: 'stock-outbox-relay', label: 'Relais outbox → Kafka', tech: 'profil « stream »', kind: 'outbox' },
   { job: 'kafka', label: 'Kafka', tech: 'broker · via kafka-exporter (profil « stream »)', kind: 'kafka' },
@@ -42,6 +46,33 @@ const STATUS_BADGE: Record<Status, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; la
   down: { tone: 'bad', label: 'Arrêté' },
   unknown: { tone: 'neutral', label: 'Inconnu' },
 };
+
+/** Libellés des états Resilience4j (closed, open, half_open…). */
+const CIRCUIT_STATE: Record<string, { label: string; className: string }> = {
+  closed: { label: 'fermé', className: 'text-ok' },
+  open: { label: 'ouvert', className: 'text-bad' },
+  half_open: { label: 'semi-ouvert', className: 'text-warn' },
+  forced_open: { label: 'forcé ouvert', className: 'text-bad' },
+};
+
+/** « Circuits : catalog fermé · stock ouvert · payment fermé » sous la ligne du service appelant. */
+function Circuits({ items }: { items: Circuit[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-1 text-xs text-muted">
+      Circuits :{' '}
+      {items.map((c, i) => {
+        const s = CIRCUIT_STATE[c.state] ?? { label: c.state, className: 'text-muted' };
+        return (
+          <span key={c.name}>
+            {i > 0 && ' · '}
+            {c.name} <span className={`font-semibold ${s.className}`}>{s.label}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 const secondsSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
 
@@ -127,16 +158,17 @@ export function ObservabilityPage() {
                         <div className="text-xs text-muted">
                           {r.tech} · job <code>{r.job}</code>
                         </div>
+                        {live && <Circuits items={h.circuits.filter((c) => c.job === r.job)} />}
                       </td>
                       <td className="px-5 py-3.5">
                         <Badge tone={STATUS_BADGE[r.status].tone}>{STATUS_BADGE[r.status].label}</Badge>
                         {r.alerts.map((a) => (
-                          <div key={a.labels.alertname} className="mt-1 text-xs text-warn">
+                          <div key={alertKey(a)} className="mt-1 text-xs text-warn">
                             {a.annotations.summary ?? a.labels.alertname}
                           </div>
                         ))}
                         {r.pending.map((a) => (
-                          <div key={a.labels.alertname} className="mt-1 text-xs text-muted">
+                          <div key={alertKey(a)} className="mt-1 text-xs text-muted">
                             Seuil dépassé ({a.labels.alertname}) depuis {secondsSince(a.activeAt)} s : en observation avant de passer en dégradé
                           </div>
                         ))}
@@ -196,7 +228,7 @@ export function ObservabilityPage() {
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {firing.map((a) => (
               <li
-                key={`${a.labels.alertname}-${a.labels.job ?? ''}`}
+                key={alertKey(a)}
                 className={`flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 ${a.labels.severity === 'critical' ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}
               >
                 <span className="font-bold">{a.labels.alertname}</span>
