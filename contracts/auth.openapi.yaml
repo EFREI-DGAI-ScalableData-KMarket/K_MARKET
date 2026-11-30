@@ -120,6 +120,31 @@ paths:
               schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /auth/verify:
+    get:
+      tags: [Auth]
+      summary: Vérifier un jeton pour la gateway (ForwardAuth, décision D8)
+      description: |
+        Appelé par Traefik (middlewares auth-strict et auth-optional) avant de transmettre une requête ;
+        la gateway recopie l'en-tête Authorization de la requête d'origine.
+        Vérifie la signature, l'émetteur et l'expiration du JWT, sans base de données et sans contrôle
+        de rôle : les rôles sont contrôlés par chaque service (403).
+        - mode=strict (défaut) : jeton obligatoire, sinon 401.
+        - mode=optional (catalogue, lecture publique) : sans jeton, 200 ; avec un jeton invalide, 401.
+        Toute autre valeur de mode est traitée comme strict.
+      security:
+        - bearerAuth: []
+        - {}
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          schema: { type: string, enum: [strict, optional], default: strict }
+      responses:
+        '200':
+          description: Jeton valide (ou absent en mode optional) ; corps vide, la gateway transmet la requête
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /auth/token:
     post:
       tags: [Auth]

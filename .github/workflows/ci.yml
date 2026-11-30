@@ -28,6 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+          cache: maven                     # dépendances Maven gardées d'un run à l'autre (clé : les pom.xml)
 
       - name: "Générer le .env (depuis .env.example : secrets aléatoires, autres valeurs reprises)"
         run: |
@@ -69,6 +70,16 @@ jobs:
 
       - name: Tests du service Auth (contrôleur, dont /auth/verify)
         run: cd services/auth-service && ./mvnw -B -ntp test -Dtest=AuthControllerTest
+
+      # Tests Java sans Docker : contrôleurs (@WebMvcTest), clients HTTP (MockRestServiceServer), résilience.
+      # Les tests *IntegrationTest (Testcontainers) restent à lancer en local avec ./mvnw test.
+      - name: Tests du service Commandes (contrôleur, clients, résilience)
+        run: >-
+          cd services/orders-service && ./mvnw -B -ntp test
+          -Dtest=OrderControllerTest,OrderStatusTest,CatalogGraphQlClientTest,StockRestClientTest,PaymentRestClientTest,ResilientProductCatalogTest,ResilientStockClientTest,ResilientPaymentClientTest
+
+      - name: Tests du service Paiement (contrôleur)
+        run: cd services/payment-service && ./mvnw -B -ntp test -Dtest=PaymentControllerTest
 
       - name: Logs des conteneurs (en cas d'échec)
         if: failure()
