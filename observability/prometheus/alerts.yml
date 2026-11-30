@@ -5,11 +5,11 @@ groups:
     rules:
       # Requêtes par seconde, par service et classe de statut ("2xx", "4xx", "5xx").
       # Python : prometheus-fastapi-instrumentator (status déjà groupé en "2xx"…).
-      # Java : Micrometer (status "500"…), ramené à sa classe par label_replace ;
-      # /actuator exclu (Prometheus le lit toutes les 5 s, ce n'est pas du trafic).
+      # Java : Micrometer (status "500"…), ramené à sa classe par label_replace.
+      # Les lectures de Prometheus (/metrics en Python, /actuator en Java, toutes les 5 s) ne sont pas du trafic : exclues.
       - record: job_status:http_requests:rate1m
         expr: |
-          sum by (job, status) (rate(http_requests_total[1m]))
+          sum by (job, status) (rate(http_requests_total{handler!="/metrics"}[1m]))
           or
           sum by (job, status) (
             label_replace(
@@ -21,7 +21,7 @@ groups:
       # p95 du temps de réponse, par service (secondes).
       - record: job:http_request_duration_seconds:p95_1m
         expr: |
-          histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket[1m])))
+          histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{handler!="/metrics"}[1m])))
           or
           histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{uri!~".*actuator.*"}[1m])))
 
