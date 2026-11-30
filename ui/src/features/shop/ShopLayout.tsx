@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { GESTION, SHOP_LOGIN } from '../../app/paths';
+import { GESTION, SHOP_LOGIN, SHOP_ORDERS } from '../../app/paths';
 import { logout, useSession } from '../../auth/auth';
 import { useTheme } from '../../app/theme';
 import { Logo } from '../../ui/Logo';
@@ -50,6 +50,16 @@ export function ShopLayout() {
             </button>
             {customer ? (
               <>
+                <NavLink
+                  to={SHOP_ORDERS}
+                  className={({ isActive }) =>
+                    `flex min-h-11 items-center rounded-full px-4 font-semibold no-underline transition-colors ${
+                      isActive ? 'bg-surface-2 text-ink' : 'text-ink hover:bg-surface-2'
+                    }`
+                  }
+                >
+                  Mes commandes
+                </NavLink>
                 <span className="hidden max-w-[220px] truncate px-2 text-sm text-muted md:inline" title={customer.email ?? undefined}>
                   {customer.email ?? `Client n° ${customer.subject}`}
                 </span>

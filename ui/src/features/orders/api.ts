@@ -59,6 +59,20 @@ export function useOrderCount(status: OrderStatus | null) {
   });
 }
 
+/**
+ * Commandes du client connecté (rôle customer) : pas de customer_id, le service le prend dans le jeton
+ * et ne renvoie que les commandes de ce client.
+ */
+export function useMyOrders(page: number) {
+  const params = new URLSearchParams({ limit: String(ORDERS_PAGE_SIZE), offset: String(page * ORDERS_PAGE_SIZE) });
+  return useQuery({
+    queryKey: ['orders', 'mine', page],
+    queryFn: () => http<{ items: Order[]; total: number }>(`/v1/orders?${params}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000, // le statut avance côté logistique (préparation, expédition, livraison)
+  });
+}
+
 export function useOrder(id: number) {
   return useQuery({
     queryKey: ['orders', 'detail', id],

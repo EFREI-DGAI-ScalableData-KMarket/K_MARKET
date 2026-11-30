@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { SHOP_LOGIN } from '../../app/paths';
+import { SHOP_LOGIN, SHOP_ORDERS } from '../../app/paths';
 import { useSession } from '../../auth/auth';
 import { formatCents } from '../../lib/format';
 import { Button, Notice, fieldClass } from '../../ui/ui';
@@ -51,7 +51,10 @@ export function CartPage() {
         <Notice tone="ok">
           Commande n° {placed.id} payée : {formatCents(placed.total_cents)}. Vous pouvez suivre sa préparation et sa livraison.
         </Notice>
-        <Link to="/">← Continuer mes achats</Link>
+        <div className="flex flex-wrap gap-4">
+          <Link to={`${SHOP_ORDERS}/${placed.id}`}>Suivre ma commande →</Link>
+          <Link to="/">← Continuer mes achats</Link>
+        </div>
       </section>
     );
   }

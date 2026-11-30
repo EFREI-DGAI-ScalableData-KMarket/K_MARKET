@@ -5,6 +5,9 @@ export const GESTION_LOGIN = `${GESTION}/connexion`;
 /** Connexion des clients (rôle customer), dans la boutique. */
 export const SHOP_LOGIN = '/connexion';
 
+/** Commandes du client connecté. */
+export const SHOP_ORDERS = '/mes-commandes';
+
 /** Vrai si le chemin appartient à l'espace de gestion. */
 export const isGestionPath = (path: string) => path === GESTION || path.startsWith(`${GESTION}/`);
 
