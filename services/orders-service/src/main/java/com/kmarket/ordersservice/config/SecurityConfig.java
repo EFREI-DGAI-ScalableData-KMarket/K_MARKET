@@ -61,6 +61,11 @@ public class SecurityConfig {
                         // Resource ownership is still enforced in the controller (OrderOwnership).
                         .requestMatchers(HttpMethod.POST, "/orders")
                                 .hasAnyRole("customer", "admin", "service_account")
+                        // Listing orders: back-office roles (all orders) + customer (own orders,
+                        // enforced in the controller). catalog_manager is refused (403), as in
+                        // the subject's rights matrix.
+                        .requestMatchers(HttpMethod.GET, "/orders")
+                                .hasAnyRole("customer", "admin", "analyst", "logistics", "service_account")
                         // Reading a single order: any authenticated caller; ownership scopes
                         // non-privileged callers to their own order (OrderOwnership).
                         .requestMatchers(HttpMethod.GET, "/orders/*").authenticated()
