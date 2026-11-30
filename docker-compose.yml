@@ -446,7 +446,7 @@ services:
       SPARK_NO_DAEMONIZE: "true"
       SPARK_MASTER_HOST: spark-master
       BATCH_EXPORT_ENABLED: "true"
-      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      BATCH_EXPORT_CRON: "0 */30 * * * *"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
       MINIO_ENDPOINT: http://minio:9000

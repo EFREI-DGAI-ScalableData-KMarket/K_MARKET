@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -76,14 +76,29 @@ spark:           ## Ouvre un shell Spark sur le master (console web : http://loc
 minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : http://localhost:9001)
 	docker compose exec minio sh
 
-mc:              ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
-	docker compose run --rm mc $(ARGS)
+spark-submit: .env  ## Exécute le pipeline PySpark Raw → Staging
+	docker compose exec spark-master \
+		/opt/spark/bin/spark-submit \
+		--master 'local[2]' \
+		--conf spark.jars.ivy=/tmp/spark-ivy \
+		--packages org.apache.hadoop:hadoop-aws:3.3.4 \
+		/opt/spark/jobs/batch/raw_to_staging.py
 
-mc-ls:           ## Liste tout le contenu du bucket du lake (arborescence)
-	docker compose run --rm mc ls --recursive local/kmarket-lake
+spark-logs:  ## Affiche les logs du Spark Master
+	docker compose logs -f spark-master
 
-mc-up:           ## Envoie un fichier de l'hôte vers le lake (make mc-up FILE=chemin DEST=raw/)
-	docker compose run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
+spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
+	docker compose --profile spark up -d \
+		--no-deps --force-recreate spark-master
+
+mc: .env  ## Exécute une commande MinIO Client
+	docker compose --profile lake run --rm mc $(ARGS)
+
+mc-ls: .env  ## Liste les fichiers du Data Lake MinIO
+	docker compose --profile lake run --rm mc ls --recursive local/kmarket-lake
+
+mc-up: .env  ## Envoie un fichier vers MinIO
+	docker compose --profile lake run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
 
 share-minio:     ## Partage MinIO sur Internet via tunnel SSH, sans VPN (make share-minio ; ou MODE=console)
 	./scripts/share-minio.sh $(MODE)
