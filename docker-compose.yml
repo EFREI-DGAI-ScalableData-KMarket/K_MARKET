@@ -176,6 +176,11 @@ services:
       # Paiement (REST) : encaissement de la Saga (POST /payments), puis commit du
       # stock et passage à "paid" (ou release + "payment_failed" si refus).
       PAYMENT_BASE_URL: http://payment-service:8003/v1
+      BATCH_EXPORT_ENABLED: "true"
+      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ENDPOINT: http://minio:9000
     ports:
       - "127.0.0.1:8001:8001"
     depends_on:
@@ -481,6 +486,7 @@ services:
       - "127.0.0.1:9101:9101"   # métriques du job temps réel (Prometheus : spark-master:9101)
     volumes:
       - ./spark:/opt/spark-apps:ro
+      - ./data-pipeline:/opt/spark/jobs
       - sparkcheckpoints:/opt/spark-checkpoints
 
   spark-worker:
@@ -500,7 +506,6 @@ services:
       - ./spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
-  
   ui:
     build: ./ui
     container_name: ui

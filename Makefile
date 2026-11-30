@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected realtime
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -84,11 +84,18 @@ minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : htt
 mc:              ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
 	docker compose run --rm mc $(ARGS)
 
-mc-ls:           ## Liste tout le contenu du bucket du lake (arborescence)
-	docker compose run --rm mc ls --recursive local/kmarket-lake
+spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
+	docker compose --profile spark up -d \
+		--no-deps --force-recreate spark-master
 
-mc-up:           ## Envoie un fichier de l'hôte vers le lake (make mc-up FILE=chemin DEST=raw/)
-	docker compose run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
+mc: .env  ## Exécute une commande MinIO Client
+	docker compose --profile lake run --rm mc $(ARGS)
+
+mc-ls: .env  ## Liste les fichiers du Data Lake MinIO
+	docker compose --profile lake run --rm mc ls --recursive local/kmarket-lake
+
+mc-up: .env  ## Envoie un fichier vers MinIO
+	docker compose --profile lake run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
 
 share-minio:     ## Partage MinIO sur Internet via tunnel SSH, sans VPN (make share-minio ; ou MODE=console)
 	./scripts/share-minio.sh $(MODE)
@@ -170,4 +177,3 @@ migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc
 
 test-dashboard: .env  ## Tests d'intégration du service Dashboard (pile lancée)
 	@set -a && . ./.env && set +a && python -m pytest services/dashboard-service/tests -q
-	
