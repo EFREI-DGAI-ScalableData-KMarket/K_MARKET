@@ -136,6 +136,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?voir .env}
       # Appel à POST /stock après création d'un produit
       STOCK_URL: http://stock-service:8002/v1
+      ORDERS_URL: http://orders-service:8001/v1   # deleteProduct : « produit déjà commandé ? »
       AUTH_URL: http://auth-service:8005/v1
       CATALOG_API_KEY: ${CATALOG_API_KEY:?voir .env}
       OTEL_SERVICE_NAME: catalog-service

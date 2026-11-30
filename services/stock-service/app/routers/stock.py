@@ -1,7 +1,7 @@
 """Routes du service Stock — contrat : contracts/inventory.openapi.yaml (monté sous /v1)."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.security import require_roles
 from app.repositories.stock import StockRepository
@@ -52,6 +52,13 @@ def get_stock(product_id: int):
 @router.get("/stock/{product_id}/warehouses/{warehouse_id}", response_model=StockItem, dependencies=[READ])
 def get_stock_in_warehouse(product_id: int, warehouse_id: int):
     return repo.get_stock_item(product_id, warehouse_id)
+
+@router.delete("/stock/{product_id}", status_code=204, response_class=Response, dependencies=[SERVICE])
+def delete_stock(product_id: int):
+    """Suppression d'un produit au catalogue : son stock disparaît de tous les entrepôts (idempotent)."""
+    repo.delete_product_stock(product_id)
+    return Response(status_code=204)
+
 
 @router.put("/stock/{product_id}/warehouses/{warehouse_id}", response_model=StockItem, dependencies=[UPDATE])
 def set_stock_in_warehouse(product_id:int, warehouse_id:int, body: StockUpdate):

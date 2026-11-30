@@ -131,6 +131,23 @@ export function useSaveProduct() {
   });
 }
 
+/**
+ * Supprimer un produit jamais commandé (et son stock). Le service Catalogue demande au service Commandes
+ * s'il a déjà été commandé : si oui, erreur CONFLICT, il faut l'archiver.
+ */
+export function useDeleteProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: number) =>
+      gql(ENDPOINT, 'mutation($id: Int!) { deleteProduct(product_id: $id) }', { id: productId }),
+    onSuccess: (_d, productId) => {
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.removeQueries({ queryKey: ['product', productId] });
+      qc.invalidateQueries({ queryKey: ['stock'] });
+    },
+  });
+}
+
 /** Archiver (on ne supprime pas un produit déjà commandé) ou réactiver. */
 export function useSetStatus() {
   const qc = useQueryClient();

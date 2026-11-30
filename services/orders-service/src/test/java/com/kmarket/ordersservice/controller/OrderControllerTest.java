@@ -587,4 +587,40 @@ class OrderControllerTest {
 
         verify(orderService).updateStatus(7, "preparing");
     }
+
+    // ---------------------------------------------------------------------
+    // GET /orders/products/{product_id}/ordered (internal, before deleteProduct)
+    // ---------------------------------------------------------------------
+
+    @Test
+    @WithMockUser(username = "9", roles = "service_account")
+    void productOrdered_serviceAccount_returnsFlag() throws Exception {
+        when(orderService.isProductOrdered(12)).thenReturn(true);
+
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.product_id").value(12))
+                .andExpect(jsonPath("$.ordered").value(true));
+
+        verify(orderService).isProductOrdered(12);
+    }
+
+    @Test
+    @WithMockUser(username = "42", roles = "customer")
+    void productOrdered_customer_isForbidden() throws Exception {
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    @WithMockUser(username = "2", roles = "catalog_manager")
+    void productOrdered_catalogManager_isForbidden() throws Exception {
+        // catalog_manager goes through catalog-service (deleteProduct), never calls orders directly.
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(orderService);
+    }
 }

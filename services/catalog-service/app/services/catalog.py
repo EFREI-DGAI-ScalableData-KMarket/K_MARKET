@@ -88,7 +88,8 @@ class CatalogService:
         return doc
 
     def delete_product(self, product_id: int) -> None:
-        """Compensation uniquement (stock initial refusé) : un produit commandé s'archive, il ne se supprime pas."""
+        """Compensation (stock initial refusé) et deleteProduct. Un produit déjà commandé s'archive :
+        deleteProduct le vérifie auprès du service Commandes avant d'appeler cette méthode."""
         self.catalog.delete_one({"product_id": product_id})
 
     def update_product(self, product_id: int, changes: dict, unset: list[str]) -> dict:

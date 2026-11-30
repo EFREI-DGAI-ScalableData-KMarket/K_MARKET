@@ -176,6 +176,26 @@ class StockRepository:
                 self._emit_stock_changed(conn, product_id, warehouse_id, delta, quantity, "adjustment")
         return self.get_stock_item(product_id, warehouse_id)
 
+    def delete_product_stock(self, product_id: int) -> int:
+        """Supprime toutes les lignes de stock d'un produit (suppression du produit au catalogue).
+
+        Refusé (Conflict) si une réservation est en cours pour ce produit : une commande l'utilise.
+        Un événement stock_changed (reason « removal ») par entrepôt, émis APRÈS la suppression pour
+        que le remplissage publié soit le nouveau. Idempotent : sans ligne, rien à faire.
+        Renvoie le nombre de lignes supprimées.
+        """
+        with self._connect() as conn:
+            # Verrouille les lignes de stock du produit : une réservation simultanée attend la fin de la suppression.
+            conn.execute("SELECT 1 FROM inventory.stock WHERE product_id = %s FOR UPDATE", (product_id,))
+            if conn.execute("SELECT 1 FROM inventory.reservations WHERE product_id = %s AND status = 'reserved' LIMIT 1",
+                            (product_id,)).fetchone():
+                raise Conflict("Réservation en cours pour ce produit : suppression du stock refusée")
+            removed = conn.execute("DELETE FROM inventory.stock WHERE product_id = %s RETURNING warehouse_id, quantity",
+                                   (product_id,)).fetchall()
+            for row in removed:
+                self._emit_stock_changed(conn, product_id, row["warehouse_id"], -row["quantity"], 0, "removal")
+        return len(removed)
+
     #  RÉSERVATIONS (Saga)
     def _reservations(self, conn, order_id: int, product_id: int | None = None, lock: bool = False) -> list[dict]:
         sql = f"SELECT {RESERVATION_COLS} FROM inventory.reservations WHERE order_id = %s"

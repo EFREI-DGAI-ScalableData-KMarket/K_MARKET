@@ -95,6 +95,8 @@ export function CatalogPage() {
         });
       case 'reactivated':
         return setToast({ id, message: `« ${outcome.name} » réactivé.` });
+      case 'deleted':
+        return setToast({ id, message: `« ${outcome.name} » supprimé, avec son stock.` });
     }
   }
 

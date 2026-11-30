@@ -68,6 +68,9 @@ public class SecurityConfig {
                         // the subject's rights matrix.
                         .requestMatchers(HttpMethod.GET, "/orders")
                                 .hasAnyRole("customer", "admin", "analyst", "logistics", "service_account")
+                        // Internal: "has this product been ordered?" (catalog-service before deleteProduct).
+                        .requestMatchers(HttpMethod.GET, "/orders/products/*/ordered")
+                                .hasAnyRole("service_account", "admin")
                         // Reading a single order: any authenticated caller; ownership scopes
                         // non-privileged callers to their own order (OrderOwnership).
                         .requestMatchers(HttpMethod.GET, "/orders/*").authenticated()

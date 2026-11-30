@@ -5,6 +5,7 @@ import com.kmarket.ordersservice.dto.OrderDetailResponse;
 import com.kmarket.ordersservice.dto.OrderListResponse;
 import com.kmarket.ordersservice.dto.OrderResponse;
 import com.kmarket.ordersservice.dto.OrderStatusUpdateRequest;
+import com.kmarket.ordersservice.dto.ProductOrderedResponse;
 import com.kmarket.ordersservice.exception.ApiException;
 import com.kmarket.ordersservice.security.OrderOwnership;
 import com.kmarket.ordersservice.service.OrderService;
@@ -122,6 +123,16 @@ public class OrderController {
         OrderDetailResponse order = orderService.getOrder(orderId);
         orderOwnership.assertCanReadOrNotFound(authentication, order.customerId(), orderId);
         return order;
+    }
+
+    /**
+     * {@code GET /orders/products/{product_id}/ordered} — internal: has this product ever been
+     * ordered? catalog-service calls it with its service_account before {@code deleteProduct}
+     * (an ordered product is archived, never deleted). Roles: service_account, admin (SecurityConfig).
+     */
+    @GetMapping("/products/{product_id}/ordered")
+    public ProductOrderedResponse isProductOrdered(@PathVariable("product_id") int productId) {
+        return new ProductOrderedResponse(productId, orderService.isProductOrdered(productId));
     }
 
     /**

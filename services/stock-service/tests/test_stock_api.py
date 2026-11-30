@@ -209,6 +209,33 @@ def test_create_stock_corps_invalide(api, warehouse_id):
                  400, "BAD_REQUEST")
 
 
+#  suppression du stock d'un produit (deleteProduct au catalogue)
+def test_delete_stock(api, warehouse_id):
+    pid = new_id()
+    assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0}).status_code == 201
+    r = api.delete(f"/stock/{pid}", headers=SERVICE)
+    assert r.status_code == 204, r.text
+    assert_error(api.get(f"/stock/{pid}", headers=SERVICE), 404, "NOT_FOUND")
+    assert api.delete(f"/stock/{pid}", headers=SERVICE).status_code == 204     # idempotent
+
+
+def test_delete_stock_role_insuffisant(api, warehouse_id):
+    pid = new_id()
+    assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0}).status_code == 201
+    assert_error(api.delete(f"/stock/{pid}", headers=LOGISTICS), 403, "FORBIDDEN")
+    assert api.delete(f"/stock/{pid}", headers=SERVICE).status_code == 204     # nettoyage
+
+
+def test_delete_stock_refuse_si_reservation_en_cours(api, warehouse_id):
+    pid, order_id = new_id(), new_id()
+    assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 2}).status_code == 201
+    r = api.post("/stock/reserve", headers=SERVICE, json={"order_id": order_id, "items": [{"product_id": pid, "quantity": 1}]})
+    assert r.status_code == 201, r.text
+    assert_error(api.delete(f"/stock/{pid}", headers=SERVICE), 409, "CONFLICT")
+    assert api.post("/stock/release", headers=SERVICE, json={"order_id": order_id}).status_code == 200
+    assert api.delete(f"/stock/{pid}", headers=SERVICE).status_code == 204
+
+
 #  Saga : reserve / commit / release
 def test_cycle_reserve_commit_release(api, stocked_product):
     order_id, pid = new_id(), stocked_product
