@@ -1,14 +1,34 @@
-import { Link, NavLink, Outlet } from 'react-router';
-import { GESTION } from '../../app/paths';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { GESTION, SHOP_LOGIN } from '../../app/paths';
+import { logout, useSession } from '../../auth/auth';
 import { useTheme } from '../../app/theme';
 import { Logo } from '../../ui/Logo';
 import { useCart } from './cart';
 
-/** Boutique publique : en-tête (logo, thème, panier), contenu, pied de page avec l'accès à l'espace staff. */
+/**
+ * Boutique publique : en-tête (logo, thème, compte client, panier), contenu, pied de page avec l'accès à l'espace staff.
+ * Le compte n'apparaît que pour un client (rôle customer) : une session de l'équipe ouverte dans le même onglet n'est pas affichée ici.
+ */
 export function ShopLayout() {
   const [theme, toggleTheme] = useTheme();
   const count = useCart().reduce((n, l) => n + l.quantity, 0);
   const dark = theme === 'dark';
+  const session = useSession();
+  const customer = session?.roles.includes('customer') ? session : null;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  async function onLogout() {
+    await logout();
+    queryClient.clear(); // le visiteur suivant ne doit pas voir les données du client
+    navigate('/', { replace: true });
+  }
+
+  // Après connexion, retour à la page où l'on était (sauf depuis la page de connexion elle-même).
+  const loginHref =
+    location.pathname === SHOP_LOGIN ? SHOP_LOGIN : `${SHOP_LOGIN}?next=${encodeURIComponent(location.pathname + location.search)}`;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -28,6 +48,27 @@ export function ShopLayout() {
             >
               {dark ? '☀' : '☾'}
             </button>
+            {customer ? (
+              <>
+                <span className="hidden max-w-[220px] truncate px-2 text-sm text-muted md:inline" title={customer.email ?? undefined}>
+                  {customer.email ?? `Client n° ${customer.subject}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="flex min-h-11 cursor-pointer items-center rounded-full px-4 font-semibold text-ink transition-colors hover:bg-surface-2"
+                >
+                  Déconnexion
+                </button>
+              </>
+            ) : (
+              <Link
+                to={loginHref}
+                className="flex min-h-11 items-center rounded-full px-4 font-semibold text-ink no-underline transition-colors hover:bg-surface-2"
+              >
+                Se connecter
+              </Link>
+            )}
             <NavLink
               to="/panier"
               className={({ isActive }) =>

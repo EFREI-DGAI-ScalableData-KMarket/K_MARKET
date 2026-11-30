@@ -10,7 +10,8 @@
  * Le refresh est partagé : si plusieurs appels reçoivent un 401 en même temps, un seul
  * POST /auth/refresh part et tous l'attendent (le refresh token ne sert qu'une fois).
  */
-import { GESTION_LOGIN } from '../app/paths';
+import { useSyncExternalStore } from 'react';
+import { GESTION_LOGIN, SHOP_LOGIN, isGestionPath } from '../app/paths';
 export type Role = 'admin' | 'catalog_manager' | 'analyst' | 'logistics' | 'service_account' | 'customer';
 
 type TokenPair = { access_token: string; refresh_token: string | null; expires_in: number };
@@ -21,6 +22,30 @@ let token: string | null = null;
 let refreshing: Promise<boolean> | null = null;
 let redirecting = false;
 let email: string | null = null;
+
+/**
+ * Session observable par les composants (en-tête de la boutique) : instantané recalculé
+ * à chaque connexion, renouvellement ou déconnexion, puis abonnés prévenus.
+ * Même mécanisme que le panier (useSyncExternalStore).
+ */
+export type Session = { subject: string | null; email: string | null; roles: Role[] } | null;
+let snapshot: Session = null;
+const listeners = new Set<() => void>();
+
+function publish(): void {
+  snapshot = token ? { subject: getSubject(), email, roles: getRoles() } : null;
+  listeners.forEach((notify) => notify());
+}
+
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => listeners.delete(notify);
+}
+
+/** Session courante, mise à jour automatiquement (null : visiteur non connecté). */
+export function useSession(): Session {
+  return useSyncExternalStore(subscribe, () => snapshot);
+}
 
 export function getToken(): string | null {
   return token;
@@ -48,8 +73,9 @@ async function loadProfile(): Promise<void> {
 
 function clearSession(): void {
   token = null;
-  email = null; 
+  email = null;
   sessionStorage.removeItem(REFRESH_KEY);
+  publish();
 }
 
 
@@ -77,9 +103,10 @@ export async function login(emailAddress: string, password: string): Promise<voi
             : `Connexion impossible (erreur ${res.status}).`;
     throw new Error(message);
   }
-  email = null; 
+  email = null;
   storeTokens(await res.json());
   await loadProfile();
+  publish();
 }
 
 
@@ -107,6 +134,7 @@ async function doRefresh(): Promise<boolean> {
     if (!res.ok) return false; // 429, 5xx : on garde le refresh token pour un prochain essai
     storeTokens(await res.json());
     await loadProfile();
+    publish();
     return true;
   } catch {
     return false; // réseau
@@ -132,13 +160,16 @@ export async function logout(): Promise<void> {
   clearSession();
 }
 
-/** Session perdue en cours d'utilisation : retour à la page de connexion, puis à la page courante. */
-/** Session perdue en cours d'utilisation : retour à la page de connexion, puis à la page courante. */
+/**
+ * Session perdue en cours d'utilisation : retour à la page de connexion, puis à la page courante.
+ * Dans la boutique, c'est la connexion client ; dans l'espace de gestion, celle de l'équipe.
+ */
 export function sessionExpired(): void {
   clearSession();
-  if (redirecting || location.pathname === GESTION_LOGIN) return;
+  const loginPage = isGestionPath(location.pathname) ? GESTION_LOGIN : SHOP_LOGIN;
+  if (redirecting || location.pathname === loginPage) return;
   redirecting = true;
-  location.assign(`${GESTION_LOGIN}?next=${encodeURIComponent(location.pathname + location.search)}`);
+  location.assign(`${loginPage}?next=${encodeURIComponent(location.pathname + location.search)}`);
 }
 
 /** Claims du JWT, décodés sans vérification (affichage seulement : c'est l'API qui décide, 401/403). */
