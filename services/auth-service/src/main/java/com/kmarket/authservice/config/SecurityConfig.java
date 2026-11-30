@@ -34,6 +34,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public endpoints (context-path /v1 is stripped from these matchers)
                         .requestMatchers("/health", "/auth/login", "/auth/refresh", "/auth/token","/auth/verify").permitAll()
+                        // Lu par Prometheus sur le réseau Docker ; la gateway ne route pas /v1/actuator.
+                        .requestMatchers("/actuator/prometheus").permitAll()
                         // Swagger UI + OpenAPI docs
                         .requestMatchers(
                                 "/swagger-ui.html", "/swagger-ui/**",
