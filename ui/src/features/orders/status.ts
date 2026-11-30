@@ -29,7 +29,7 @@ export const TONE_DOT: Record<Tone, string> = {
  * Miroir pour l'affichage seulement ; si le service change, mettre à jour ici.
  */
 const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
-  pending: ['stock_reserved', 'payment_failed', 'cancelled'],
+  pending: ['stock_reserved', 'payment_failed', 'cancelled', 'rejected'],
   stock_reserved: ['paid', 'payment_failed', 'cancelled'],
   paid: ['preparing', 'cancelled'],
   preparing: ['shipped'],

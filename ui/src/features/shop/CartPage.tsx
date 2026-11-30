@@ -1,12 +1,25 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
+import { SHOP_LOGIN } from '../../app/paths';
+import { useSession } from '../../auth/auth';
 import { formatCents } from '../../lib/format';
 import { Button, Notice, fieldClass } from '../../ui/ui';
 import { useProductsByIds } from '../catalog/api';
+import type { Order } from '../orders/api';
 import { MAX_QUANTITY, cart, useCart } from './cart';
+import { usePlaceOrder, type CheckoutFailure } from './checkout';
 
-/** Panier : prix et noms relus au catalogue (un produit archivé depuis devient « indisponible »). */
+/**
+ * Panier : prix et noms relus au catalogue (un produit archivé depuis devient « indisponible »).
+ * Commander demande un compte client ; le total affiché est indicatif, le serveur recalcule les prix.
+ */
 export function CartPage() {
   const lines = useCart();
+  const session = useSession();
+  const customerId = session?.roles.includes('customer') ? Number(session.subject) : null;
+  const placeOrder = usePlaceOrder();
+  const [result, setResult] = useState<CheckoutFailure | null>(null);
+  const [placed, setPlaced] = useState<Order | null>(null);
   const products = useProductsByIds(lines.map((l) => l.product_id));
   const byId = new Map(products.data?.map((p) => [p.product_id, p]));
   const loaded = lines.length === 0 || products.isSuccess;
@@ -17,6 +30,31 @@ export function CartPage() {
   });
   const total = rows.reduce((sum, r) => sum + (r.product ? r.product.price_cents * r.line.quantity : 0), 0);
   const articles = rows.reduce((n, r) => n + (r.product ? r.line.quantity : 0), 0);
+  const unavailable = loaded && rows.some((r) => !r.product);
+
+  async function onOrder() {
+    if (customerId === null || !Number.isInteger(customerId)) return;
+    setResult(null);
+    const res = await placeOrder.mutateAsync({ customerId, lines });
+    if (res.ok) {
+      cart.clear();
+      setPlaced(res.order);
+    } else {
+      setResult(res);
+    }
+  }
+
+  if (placed) {
+    return (
+      <section className="flex max-w-xl flex-col items-start gap-3">
+        <h1 className="m-0 text-[28px] font-extrabold tracking-tight">Merci pour votre commande !</h1>
+        <Notice tone="ok">
+          Commande n° {placed.id} payée : {formatCents(placed.total_cents)}. Vous pouvez suivre sa préparation et sa livraison.
+        </Notice>
+        <Link to="/">← Continuer mes achats</Link>
+      </section>
+    );
+  }
 
   if (lines.length === 0) {
     return (
@@ -80,10 +118,24 @@ export function CartPage() {
             </span>
             <span className="text-[26px] font-extrabold tabular-nums">{formatCents(total)}</span>
           </div>
-          <Button variant="primary" disabled>
-            Commander
-          </Button>
-          <p className="m-0 text-xs text-muted">La commande en ligne ouvre très bientôt : votre panier est gardé sur cet appareil.</p>
+          {result && <Notice tone={result.retry ? 'warn' : 'bad'}>{result.message}</Notice>}
+          {unavailable && <Notice tone="warn">Retirez les articles indisponibles pour commander.</Notice>}
+
+          {customerId === null ? (
+            <Link
+              to={`${SHOP_LOGIN}?next=${encodeURIComponent('/panier')}`}
+              className="flex min-h-11 items-center justify-center rounded-full bg-accent px-4 font-semibold text-accent-ink no-underline"
+            >
+              Se connecter pour commander
+            </Link>
+          ) : (
+            <Button variant="primary" onClick={onOrder} disabled={!loaded || unavailable || articles === 0 || placeOrder.isPending}>
+              {placeOrder.isPending ? 'Commande en cours…' : result?.retry ? 'Réessayer' : 'Commander et payer'}
+            </Button>
+          )}
+          <p className="m-0 text-xs text-muted">
+            Le prix final est confirmé par nos services au moment de la commande. Votre panier est gardé sur cet appareil.
+          </p>
         </aside>
       </div>
     </section>
