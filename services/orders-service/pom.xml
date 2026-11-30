@@ -68,6 +68,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Traces OpenTelemetry exportées en OTLP vers Jaeger (Spring Boot 4 : starter officiel, sans agent Java). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
         <!-- Métriques pour Prometheus (HTTP, JVM, état des circuit breakers Resilience4j). -->
         <dependency>
             <groupId>io.micrometer</groupId>
