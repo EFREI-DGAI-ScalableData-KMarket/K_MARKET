@@ -450,7 +450,7 @@ services:
   # Le dossier courant de l'hôte est monté en lecture seule dans /data-in pour l'upload.
   mc:
     image: cgr.dev/chainguard/minio-client:latest
-    profiles: [ "tools" ]
+    profiles: ["tools"]
     depends_on:
       minio:
         condition: service_healthy
@@ -463,7 +463,7 @@ services:
 
   # Spark : jobs de streaming (Kafka) et transformations du Data Lake
   # Image officielle Apache Spark (bitnami/spark a été retiré de Docker Hub mi-2025).
-  spark-master:
+  spark-master:    
     build: ./spark
     image: kmarket-spark
     container_name: spark-master
@@ -473,12 +473,6 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       SPARK_MASTER_HOST: spark-master
-      BATCH_EXPORT_ENABLED: "true"
-      BATCH_EXPORT_CRON: "0 */30 * * * *"
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
-      MINIO_ENDPOINT: http://minio:9000
-      SPARK_SUBMIT_OPTS: "-Divy.home=/tmp/spark-ivy"
       ANALYTICS_DSN: postgresql://analytics_svc:${ANALYTICS_DB_PASSWORD:?voir .env}@postgres:5432/kmarket
       STOCK_URL: http://stock-service:8002/v1
       AUTH_URL: http://auth-service:8005/v1
@@ -487,13 +481,14 @@ services:
       - postgres
     ports:
       - "127.0.0.1:7077:7077"   # URL du master (spark://spark-master:7077)
-      - "127.0.0.1:8081:8080" # interface web du master
+      - "127.0.0.1:8081:8080"   # interface web du master
       - "127.0.0.1:4040:4040"   # interface du job en cours (Structured Streaming)
       - "127.0.0.1:9101:9101"   # métriques du job temps réel (Prometheus : spark-master:9101)
     volumes:
       - ./spark:/opt/spark-apps:ro
-      - sparkcheckpoints:/opt/spark-checkpoints
       - ./data-pipeline:/opt/spark/jobs
+      - sparkcheckpoints:/opt/spark-checkpoints
+
   spark-worker:
     build: ./spark
     image: kmarket-spark

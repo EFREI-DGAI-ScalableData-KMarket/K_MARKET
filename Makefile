@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected realtime
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -81,16 +81,8 @@ spark:           ## Ouvre un shell Spark sur le master (console web : http://loc
 minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : http://localhost:9001)
 	docker compose exec minio sh
 
-spark-submit: .env  ## Exécute le pipeline PySpark Raw → Staging
-	docker compose exec spark-master \
-		/opt/spark/bin/spark-submit \
-		--master 'local[2]' \
-		--conf spark.jars.ivy=/tmp/spark-ivy \
-		--packages org.apache.hadoop:hadoop-aws:3.3.4 \
-		/opt/spark/jobs/batch/raw_to_staging.py
-
-spark-logs:  ## Affiche les logs du Spark Master
-	docker compose logs -f spark-master
+mc:              ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
+	docker compose run --rm mc $(ARGS)
 
 spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
 	docker compose --profile spark up -d \
