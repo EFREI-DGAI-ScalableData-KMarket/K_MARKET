@@ -111,6 +111,12 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       JWT_SECRET: ${JWT_SECRET:?voir .env}
+      # Historique des KPI dans le lake (consumption/sales_hourly). MinIO n'a qu'un compte (root) pour l'instant :
+      # à remplacer par un compte en lecture seule. Lake arrêté : la Vue d'ensemble s'affiche sans comparaison.
+      LAKE_ENDPOINT: http://minio:9000
+      LAKE_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+      LAKE_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      LAKE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
       OTEL_SERVICE_NAME: dashboard-service
       OTEL_TRACES_EXPORTER: otlp_proto_http
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318

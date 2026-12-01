@@ -3,6 +3,9 @@ uvicorn[standard]
 pydantic
 pydantic-settings
 psycopg[binary]
+# Lecture de l'historique dans le lake (Delta sur MinIO), sans Spark
+deltalake==1.7.0
+pyarrow>=16
 PyJWT
 prometheus-fastapi-instrumentator
 # Traces OpenTelemetry (instrumentation automatique, envoi OTLP/HTTP vers Jaeger)

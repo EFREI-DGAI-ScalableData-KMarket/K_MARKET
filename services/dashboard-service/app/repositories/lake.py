@@ -1,0 +1,64 @@
+"""Historique des KPI dans le data lake : table Delta consumption/sales_hourly sur MinIO, écrite par le batch.
+
+Lecture sans Spark (bibliothèque deltalake). Format attendu : docs/kpi-definitions.md.
+Le lake est facultatif pour la Vue d'ensemble : table absente, jour pas encore calculé ou MinIO arrêté
+(profil « lake » non lancé) → None, et l'écran s'affiche sans comparaison. Jamais d'erreur 500 pour ça.
+"""
+import logging
+import time
+from datetime import date
+
+from deltalake import DeltaTable
+from deltalake.exceptions import TableNotFoundError
+
+from app.core.config import settings
+
+log = logging.getLogger(__name__)
+
+COLUMNS = ["hour", "orders", "orders_paid", "revenue_cents", "payments_failed", "computed_at"]
+# Un jour passé ne change qu'au recalcul de la nuit : 60 s de cache suffisent, et un échec n'est pas retenté
+# à chaque rafraîchissement de l'écran (toutes les 10 s).
+CACHE_SECONDS = 60
+_cache: dict[date, tuple[float, dict | None]] = {}
+
+
+def _storage_options() -> dict:
+    return {
+        "AWS_ACCESS_KEY_ID": settings.lake_access_key,
+        "AWS_SECRET_ACCESS_KEY": settings.lake_secret_key,
+        "AWS_ENDPOINT_URL": settings.lake_endpoint,
+        "AWS_REGION": "us-east-1",          # MinIO ignore la région, le client S3 en exige une
+        "AWS_ALLOW_HTTP": "true",           # MinIO sur le réseau Docker, sans TLS
+        "connect_timeout": "2s",
+        "timeout": "3s",
+        "max_retries": "0",                 # lake arrêté : réponse immédiate au lieu de ~2 s de nouveaux essais
+    }
+
+
+def sales_hourly(day: date) -> dict | None:
+    """{heure locale: ligne} pour un jour, ou None si ce jour n'est pas lisible dans le lake."""
+    now = time.monotonic()
+    hit = _cache.get(day)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    result = _read(day)
+    _cache[day] = (now, result)
+    return result
+
+
+def _read(day: date) -> dict | None:
+    if not settings.lake_access_key:
+        return None
+    uri = f"s3://{settings.lake_bucket}/{settings.lake_sales_hourly_path}"
+    try:
+        table = DeltaTable(uri, storage_options=_storage_options())
+        rows = table.to_pyarrow_table(filters=[("day", "=", day)], columns=COLUMNS, engine="datafusion").to_pylist()
+    except TableNotFoundError:
+        log.info("Historique absent du lake (%s) : affichage sans comparaison", uri)
+        return None
+    except Exception as e:  # MinIO arrêté, réseau, identifiants
+        log.warning("Lake injoignable (%s) : affichage sans comparaison : %s", uri, e)
+        return None
+    if not rows:
+        return None
+    return {int(r["hour"]): r for r in rows}

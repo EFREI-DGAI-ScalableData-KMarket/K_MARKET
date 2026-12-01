@@ -1,5 +1,7 @@
-"""Réponse de GET /v1/dashboard/summary : même forme que contracts/dashboard.openapi.yaml."""
+"""Réponses de dashboard-service : même forme que contracts/dashboard.openapi.yaml."""
 from datetime import datetime
+from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -36,9 +38,53 @@ class WarehouseFill(BaseModel):
     measured_at: datetime
 
 
+class KpiName(str, Enum):
+    orders = "orders"
+    orders_paid = "orders_paid"
+    revenue_cents = "revenue_cents"
+    average_basket_cents = "average_basket_cents"
+    payments_failed = "payments_failed"
+
+
+class KpiComparison(BaseModel):
+    today: int | None
+    yesterday: int | None
+    change_pct: float | None
+
+
+class Comparisons(BaseModel):
+    orders: KpiComparison
+    orders_paid: KpiComparison
+    revenue_cents: KpiComparison
+    average_basket_cents: KpiComparison
+    payments_failed: KpiComparison
+
+
+class Comparison(BaseModel):
+    status: Literal["ok", "too_early", "no_history"]
+    until: datetime | None
+    history_as_of: datetime | None
+    kpis: Comparisons | None
+
+
 class Summary(BaseModel):
     data_as_of: datetime | None
     today: Today
     hourly: list[Hour]
     stock_alerts: list[StockAlert]
     warehouses: list[WarehouseFill]
+    comparison: Comparison
+
+
+class KpiHour(BaseModel):
+    hour: int
+    today: int | None
+    yesterday: int | None
+
+
+class KpiDetail(BaseModel):
+    kpi: KpiName
+    unit: Literal["count", "cents"]
+    history_status: Literal["ok", "no_history"]
+    history_as_of: datetime | None
+    hours: list[KpiHour]

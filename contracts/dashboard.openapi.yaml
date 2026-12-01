@@ -3,8 +3,10 @@ info:
   title: K-Market — Dashboard (Vue d'ensemble)
   version: v1
   description: >
-    Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics).
-    Le service ne fait que lire ce schéma ; il n'appelle aucun autre service.
+    Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics),
+    comparés à la veille calculée par le batch du data lake (MinIO, table Delta consumption/sales_hourly).
+    Le service lit ces deux sources ; il n'appelle aucun autre service. Règles des KPI, communes aux deux sources :
+    docs/kpi-definitions.md. Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
 servers:
   - url: /v1
 security:
@@ -21,6 +23,30 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/kpi/{kpi}:
+    get:
+      summary: Détail d'un KPI heure par heure, aujourd'hui et hier (clic sur un KPI de la Vue d'ensemble)
+      description: >
+        Rôles : admin, catalog_manager, analyst, logistics. Heures locales (Europe/Paris). Aujourd'hui vient du flux
+        (schéma analytics), hier du lake (consumption/sales_hourly). Le panier moyen d'une heure est calculé à partir
+        des sommes de cette heure (CA ÷ commandes payées), jamais comme une moyenne de moyennes.
+      operationId: getDashboardKpi
+      parameters:
+        - name: kpi
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/KpiName" }
+      responses:
+        "200":
+          description: Les 24 heures d'aujourd'hui et d'hier
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KpiDetail" }
+        "400":
+          description: KPI inconnu
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /health:
@@ -54,9 +80,44 @@ components:
       properties:
         code: { type: string, example: FORBIDDEN }
         message: { type: string }
+    KpiName:
+      type: string
+      enum: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]
+    HistoryStatus:
+      type: string
+      description: >
+        ok : la veille est dans le lake ; too_early : avant 01:00, aucune heure pleine à comparer (summary seulement) ;
+        no_history : la veille n'est pas encore calculée par le batch, ou le lake est injoignable
+      enum: [ok, too_early, no_history]
+    KpiComparison:
+      type: object
+      required: [today, yesterday, change_pct]
+      properties:
+        today: { type: [integer, "null"], description: "Aujourd'hui, de 00:00 à la fin de la dernière heure pleine" }
+        yesterday: { type: [integer, "null"], description: "Hier, sur les mêmes heures" }
+        change_pct: { type: [number, "null"], description: "(today − yesterday) ÷ yesterday × 100, arrondi à 0,1 ; null si yesterday est nul ou vaut 0" }
+    KpiDetail:
+      type: object
+      required: [kpi, unit, history_status, history_as_of, hours]
+      properties:
+        kpi: { $ref: "#/components/schemas/KpiName" }
+        unit: { type: string, enum: [count, cents] }
+        history_status: { $ref: "#/components/schemas/HistoryStatus" }
+        history_as_of: { type: [string, "null"], format: date-time, description: "Fin du calcul de la veille dans le lake (computed_at)" }
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 24
+          items:
+            type: object
+            required: [hour, today, yesterday]
+            properties:
+              hour: { type: integer, minimum: 0, maximum: 23, description: "Heure locale (Europe/Paris)" }
+              today: { type: [integer, "null"], description: "null pour une heure pas encore commencée" }
+              yesterday: { type: [integer, "null"], description: "null sans historique" }
     Summary:
       type: object
-      required: [data_as_of, today, hourly, stock_alerts, warehouses]
+      required: [data_as_of, today, hourly, stock_alerts, warehouses, comparison]
       properties:
         data_as_of:
           type: [string, "null"]
@@ -92,6 +153,24 @@ components:
               units_per_minute: { type: number }
               minutes_left: { type: number }
               raised_at: { type: string, format: date-time }
+        comparison:
+          type: object
+          description: Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, règle R5)
+          required: [status, until, history_as_of, kpis]
+          properties:
+            status: { $ref: "#/components/schemas/HistoryStatus" }
+            until: { type: [string, "null"], format: date-time, description: "Fin de la période comparée (HH:00 aujourd'hui, heure de Paris) ; null si status ≠ ok" }
+            history_as_of: { type: [string, "null"], format: date-time, description: "Fin du calcul de la veille dans le lake" }
+            kpis:
+              type: [object, "null"]
+              description: null si status ≠ ok
+              required: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]
+              properties:
+                orders: { $ref: "#/components/schemas/KpiComparison" }
+                orders_paid: { $ref: "#/components/schemas/KpiComparison" }
+                revenue_cents: { $ref: "#/components/schemas/KpiComparison" }
+                average_basket_cents: { $ref: "#/components/schemas/KpiComparison" }
+                payments_failed: { $ref: "#/components/schemas/KpiComparison" }
         warehouses:
           type: array
           items:
