@@ -6,6 +6,8 @@ import { CATEGORY_LABELS } from '../catalog/categories';
 import { useLowStock, useWarehouseNames } from '../stock/api';
 import { LOW_STOCK_THRESHOLD, stockLevel } from '../stock/levels';
 import { STALE_AFTER_MS, useDashboardSummary, type DashboardSummary } from './api';
+import { KpiDetailPanel } from './KpiDetailPanel';
+import { deltaTone, formatDelta, type CardId } from './kpis';
 
 const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' });
 const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
@@ -14,6 +16,8 @@ const pct = (rate: number) => `${(rate * 100).toLocaleString('fr-FR', { maximumF
 export function OverviewPage() {
   const today = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const summary = useDashboardSummary();
+  const [open, setOpen] = useState<CardId | null>(null);
+  const toggle = (card: CardId) => setOpen((current) => (current === card ? null : card));
 
   return (
     <section className="flex flex-col gap-5">
@@ -22,7 +26,8 @@ export function OverviewPage() {
         <Freshness dataAsOf={summary.data?.data_as_of} />
       </div>
       {summary.error && <Notice tone="bad">{summary.error.message}</Notice>}
-      <Kpis today={summary.data?.today} />
+      <Kpis today={summary.data?.today} comparison={summary.data?.comparison} open={open} onToggle={toggle} />
+      {open && <KpiDetailPanel card={open} onClose={() => setOpen(null)} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[3fr_2fr]">
         <HourlyChart hourly={summary.data?.hourly} />
         <LiveAlerts summary={summary.data} />
@@ -57,23 +62,68 @@ function Freshness({ dataAsOf }: { dataAsOf: string | null | undefined }) {
   return <span className="text-xs text-muted">Flux temps réel (Kafka → Spark) · mis à jour {formatRelative(dataAsOf, now)}</span>;
 }
 
-/** Les 4 chiffres du jour du sujet : 3 viennent du flux temps réel, le taux de rupture des services Catalogue et Stock. */
-function Kpis({ today }: { today?: DashboardSummary['today'] }) {
+/**
+ * Les 4 chiffres du jour du sujet : 3 viennent du flux temps réel, le taux de rupture des services Catalogue et Stock.
+ * Chaque carte s'ouvre au clic (définition, source, heure par heure). Les 3 premières montrent l'écart avec la veille.
+ */
+function Kpis({
+  today,
+  comparison,
+  open,
+  onToggle,
+}: {
+  today?: DashboardSummary['today'];
+  comparison?: DashboardSummary['comparison'];
+  open: CardId | null;
+  onToggle: (card: CardId) => void;
+}) {
+  const card = (id: CardId) => ({ selected: open === id, onClick: () => onToggle(id) });
   return (
     <section aria-label="Chiffres du jour" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Kpi
         label="Commandes du jour"
         value={today ? today.orders.toLocaleString('fr-FR') : '…'}
         hint={today ? `${plural(today.orders_paid, 'payée')} · ${plural(today.payments_failed, 'paiement refusé')}` : 'Chargement'}
+        delta={<Delta comparison={comparison} kpi="orders" />}
+        {...card('orders')}
       />
-      <Kpi label="Chiffre d'affaires" value={today ? formatCents(today.revenue_cents) : '…'} hint="Commandes payées depuis minuit" />
+      <Kpi
+        label="Chiffre d'affaires"
+        value={today ? formatCents(today.revenue_cents) : '…'}
+        hint="Commandes payées depuis minuit"
+        delta={<Delta comparison={comparison} kpi="revenue_cents" />}
+        {...card('revenue_cents')}
+      />
       <Kpi
         label="Panier moyen"
         value={!today ? '…' : today.average_basket_cents === null ? '—' : formatCents(today.average_basket_cents)}
         hint="Chiffre d'affaires ÷ commandes payées"
+        delta={<Delta comparison={comparison} kpi="average_basket_cents" />}
+        {...card('average_basket_cents')}
       />
-      <StockoutKpi />
+      <StockoutKpi {...card('stockout')} />
     </section>
+  );
+}
+
+const DELTA_TONE = { ok: 'text-ok', bad: 'text-bad', neutral: 'text-muted' } as const;
+
+/** « +8,1 % vs hier (0 h – 14 h) » : mêmes heures pleines des deux jours (docs/kpi-definitions.md, R5). */
+function Delta({ comparison, kpi }: { comparison?: DashboardSummary['comparison']; kpi: 'orders' | 'revenue_cents' | 'average_basket_cents' }) {
+  if (!comparison) return null;
+  if (comparison.status === 'too_early') return <span className="text-xs text-muted">Comparaison avec hier à partir de 1 h</span>;
+  if (comparison.status === 'no_history' || !comparison.kpis || !comparison.until) {
+    return <span className="text-xs text-muted">Hier : pas encore dans le data lake</span>;
+  }
+  const c = comparison.kpis[kpi];
+  const delta = formatDelta(c);
+  const until = HOUR.format(new Date(comparison.until));
+  if (delta === null) return <span className="text-xs text-muted">Hier : aucune donnée sur 0 h – {until} h</span>;
+  return (
+    <span className="text-xs">
+      <span className={`font-bold ${DELTA_TONE[deltaTone(c)]}`}>{delta}</span>
+      <span className="text-muted"> vs hier (0 h – {until} h)</span>
+    </span>
   );
 }
 
@@ -189,7 +239,7 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
  * Les archivés sont exclus des deux côtés : ils ne sont plus en vente. Ex. 1 / 288 = 0,35 % → « 0,3 % ».
  * Un produit actif sans aucune ligne de stock n'est pas compté : /stock/low ne connaît que les lignes existantes.
  */
-function StockoutKpi() {
+function StockoutKpi({ selected, onClick }: { selected: boolean; onClick: () => void }) {
   const active = useActiveProductCount();
   const zero = useLowStock(0, 200);
   const zeroIds = zero.data?.map((s) => s.product_id) ?? [];
@@ -198,8 +248,10 @@ function StockoutKpi() {
 
   const error = active.error ?? zero.error ?? products.error;
   const loading = active.isPending || zero.isPending || (zeroIds.length > 0 && products.isPending);
-  if (error) return <Kpi label="Taux de rupture" value="—" hint={error.message} />;
-  if (loading || active.data === undefined) return <Kpi label="Taux de rupture" value="…" hint="Calcul en cours" />;
+  if (error) return <Kpi label="Taux de rupture" value="—" hint={error.message} selected={selected} onClick={onClick} />;
+  if (loading || active.data === undefined) {
+    return <Kpi label="Taux de rupture" value="…" hint="Calcul en cours" selected={selected} onClick={onClick} />;
+  }
 
   const rate = active.data ? (out / active.data) * 100 : 0;
   return (
@@ -208,17 +260,44 @@ function StockoutKpi() {
       value={`${rate.toFixed(1).replace('.', ',')} %`}
       hint={`${out} produit${out > 1 ? 's' : ''} sur ${active.data} en vente ${out > 1 ? "n'ont" : "n'a"} plus de stock`}
       warn={out > 0}
+      selected={selected}
+      onClick={onClick}
     />
   );
 }
 
-function Kpi({ label, value, hint, warn }: { label: string; value: string; hint: string; warn?: boolean }) {
+/** Carte KPI cliquable : ouvre ou ferme son panneau de détail (aria-expanded, contrôle #kpi-detail). */
+function Kpi({
+  label,
+  value,
+  hint,
+  warn,
+  delta,
+  selected,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  warn?: boolean;
+  delta?: React.ReactNode;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  const tone = warn ? 'border-warn-bg bg-warn-bg text-warn' : 'border-line bg-surface';
   return (
-    <div className={`flex min-h-[150px] flex-col gap-2 rounded-[22px] border p-5 ${warn ? 'border-warn-bg bg-warn-bg text-warn' : 'border-line bg-surface'}`}>
-      <span className={`text-sm font-semibold ${warn ? '' : 'text-muted'}`}>{label}</span>
-      <span className="mt-auto text-[40px] leading-none font-extrabold tracking-tight">{value}</span>
-      <span className={`text-xs ${warn ? 'font-semibold' : 'text-muted'}`}>{hint}</span>
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={selected}
+      aria-controls="kpi-detail"
+      className={`flex min-h-[150px] cursor-pointer flex-col items-start gap-2 rounded-[22px] border p-5 text-left font-[inherit] text-ink transition-shadow hover:shadow-md ${tone} ${selected ? 'ring-2 ring-accent' : ''}`}
+    >
+      <span className={`text-sm font-semibold ${warn ? 'text-warn' : 'text-muted'}`}>{label}</span>
+      <span className={`mt-auto text-[40px] leading-none font-extrabold tracking-tight ${warn ? 'text-warn' : ''}`}>{value}</span>
+      {delta}
+      <span className={`text-xs ${warn ? 'font-semibold text-warn' : 'text-muted'}`}>{hint}</span>
+    </button>
   );
 }
 

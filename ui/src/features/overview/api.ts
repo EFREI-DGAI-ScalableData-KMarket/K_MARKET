@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { http } from '../../api/http';
 
+/** KPI comparables à la veille (contrat : KpiName). */
+export type KpiName = 'orders' | 'orders_paid' | 'revenue_cents' | 'average_basket_cents' | 'payments_failed';
+
+/** ok : veille dans le lake ; too_early : avant 01:00 ; no_history : veille pas encore calculée ou lake injoignable. */
+export type HistoryStatus = 'ok' | 'too_early' | 'no_history';
+
+export type KpiComparison = { today: number | null; yesterday: number | null; change_pct: number | null };
+
 /** Contrat : contracts/dashboard.openapi.yaml (GET /v1/dashboard/summary, service dashboard). */
 export type DashboardSummary = {
   data_as_of: string | null;
@@ -28,6 +36,22 @@ export type DashboardSummary = {
     near_full_since: string | null;
     measured_at: string;
   }[];
+  /** Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, R5). */
+  comparison: {
+    status: HistoryStatus;
+    until: string | null;
+    history_as_of: string | null;
+    kpis: Record<KpiName, KpiComparison> | null;
+  };
+};
+
+/** GET /v1/dashboard/kpi/{kpi} : 24 heures locales, aujourd'hui (flux) et hier (lake). */
+export type KpiDetail = {
+  kpi: KpiName;
+  unit: 'count' | 'cents';
+  history_status: Exclude<HistoryStatus, 'too_early'>;
+  history_as_of: string | null;
+  hours: { hour: number; today: number | null; yesterday: number | null }[];
 };
 
 /** Le job écrit à chaque lot (quelques secondes) : sans écriture depuis 2 min, le flux est considéré comme arrêté. */
@@ -38,5 +62,14 @@ export function useDashboardSummary() {
     queryKey: ['dashboard', 'summary'],
     queryFn: () => http<DashboardSummary>('/v1/dashboard/summary'),
     refetchInterval: 10_000,
+  });
+}
+/** Détail d'un KPI, chargé seulement quand son panneau est ouvert. */
+export function useKpiDetail(kpi: KpiName | null) {
+  return useQuery({
+    queryKey: ['dashboard', 'kpi', kpi],
+    queryFn: () => http<KpiDetail>(`/v1/dashboard/kpi/${kpi}`),
+    enabled: kpi !== null,
+    refetchInterval: 30_000,
   });
 }
