@@ -25,6 +25,8 @@ import com.kmarket.ordersservice.repository.OrderItemRepository;
 import com.kmarket.ordersservice.repository.OrderRepository;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -49,6 +51,8 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -147,17 +151,28 @@ public class OrderService {
     }
 
     /**
-     * Updates an order's status (internal / logistics use), enforcing the allowed
-     * {@link OrderStatus} transitions.
+     * Updates an order's status from the back office ({@code PATCH /orders/{id}/status}),
+     * enforcing the allowed {@link OrderStatus} transitions.
+     *
+     * <ul>
+     *   <li>{@code preparing}: the order's shipment is first created in the Stock service
+     *       ({@code POST /shipments}), outside any database transaction, then the order moves to
+     *       {@code preparing}. If Stock does not confirm, the order stays {@code paid} and the
+     *       call can simply be retried (an existing shipment counts as created).</li>
+     *   <li>{@code shipped}, {@code delivered}: refused. They follow the shipment, which the
+     *       logistics team advances; orders-service applies them from the
+     *       {@code inventory.shipment-status-changed} events ({@link #applyShipmentStatus}).</li>
+     *   <li>any other status: a plain transition.</li>
+     * </ul>
      *
      * @param orderId   the order id
      * @param rawStatus the requested target status (contract {@code OrderStatus} value)
      * @return the order head after the update
      * @throws ApiException {@code 400} if {@code rawStatus} is not a known status,
-     *                      {@code 404} if the order does not exist, or {@code 409} if the
-     *                      transition from the current status is not allowed
+     *                      {@code 404} if the order does not exist, {@code 409} if the
+     *                      transition is not allowed (or the order has no stock reservation to
+     *                      ship), or {@code 503} if the Stock service did not confirm the shipment
      */
-    @Transactional
     public OrderResponse updateStatus(int orderId, String rawStatus) {
         OrderStatus target;
         try {
@@ -167,24 +182,85 @@ public class OrderService {
                     "Unknown status '" + rawStatus + "'. Known values: " + OrderStatus.knownValues());
         }
 
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> ApiException.notFound("Order " + orderId + " not found"));
-
-        OrderStatus current = OrderStatus.fromValue(order.getStatus());
-        if (!current.canTransitionTo(target)) {
-            throw ApiException.conflict(
-                    "Invalid status transition: " + current.value() + " -> " + target.value());
+        if (target == OrderStatus.SHIPPED || target == OrderStatus.DELIVERED) {
+            throw ApiException.conflict("Status '" + target.value() + "' follows the shipment: "
+                    + "advance the shipment instead (PATCH /shipments/{shipment_id}/status)");
         }
 
-        order.setStatus(target.value());
-        orderRepository.saveAndFlush(order);
+        if (target == OrderStatus.PREPARING) {
+            OrderStatus current = self.currentStatus(orderId);
+            if (current != OrderStatus.PREPARING) {
+                if (!current.canTransitionTo(target)) {
+                    throw ApiException.conflict(
+                            "Invalid status transition: " + current.value() + " -> " + target.value());
+                }
+                switch (stockClient.createShipment(orderId)) {
+                    case DONE -> { }
+                    case NOT_FOUND -> throw ApiException.conflict(
+                            "Order " + orderId + " has no stock reservation: its shipment cannot be created");
+                    case UNCERTAIN -> throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "STOCK_UNAVAILABLE",
+                            "Stock service did not confirm the shipment: order " + orderId
+                                    + " stays '" + current.value() + "', retry later");
+                }
+            }
+        }
 
-        // Stage the lifecycle event in the same transaction (transactional outbox).
-        orderEventPublisher.publish(OrderEvent.statusChanged(
-                order.getId(), order.getCustomerId(),
-                current.value(), target.value(), order.getTotalCents()));
+        return self.transition(orderId, target);
+    }
 
-        return OrderResponse.from(order);
+    /** Current status of an order ({@code 404} if it does not exist). */
+    @Transactional(readOnly = true)
+    public OrderStatus currentStatus(int orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Order " + orderId + " not found"));
+        return OrderStatus.fromValue(order.getStatus());
+    }
+
+    /**
+     * Moves an order along with its shipment, from an {@code inventory.shipment-status-changed}
+     * event: {@code preparing → shipped → delivered}.
+     *
+     * <p>Idempotent and tolerant of replays: Kafka delivers at least once, and the seed publishes
+     * the current status of its shipments, so an order that already has the target status (or
+     * is further along) is left unchanged. No event-id table is needed: the status itself tells
+     * whether the event was applied. If the {@code shipped} event was skipped, {@code delivered}
+     * on a {@code preparing} order applies both steps. Any other mismatch is logged and ignored
+     * (it must not block the partition).</p>
+     *
+     * @param orderId the order of the shipment
+     * @param target  {@link OrderStatus#SHIPPED} or {@link OrderStatus#DELIVERED}
+     * @return {@code true} if the order changed
+     */
+    @Transactional
+    public boolean applyShipmentStatus(int orderId, OrderStatus target) {
+        if (target != OrderStatus.SHIPPED && target != OrderStatus.DELIVERED) {
+            throw new IllegalArgumentException("Not a shipment-driven status: " + target);
+        }
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Shipment event for unknown order {} ignored", orderId);
+            return false;
+        }
+        OrderStatus current = OrderStatus.fromValue(order.getStatus());
+        if (current == target || current == OrderStatus.DELIVERED) {
+            return false;                                    // replay or already further along
+        }
+        List<OrderStatus> steps = current == OrderStatus.PREPARING && target == OrderStatus.DELIVERED
+                ? List.of(OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+                : List.of(target);
+        if (!current.canTransitionTo(steps.get(0))) {
+            log.warn("Shipment of order {} is '{}' but the order is '{}': not applied",
+                    orderId, target.value(), current.value());
+            return false;
+        }
+        for (OrderStatus next : steps) {
+            order.setStatus(next.value());
+            orderRepository.saveAndFlush(order);
+            orderEventPublisher.publish(OrderEvent.statusChanged(
+                    order.getId(), order.getCustomerId(), current.value(), next.value(), order.getTotalCents()));
+            current = next;
+        }
+        return true;
     }
 
     /**
@@ -505,13 +581,17 @@ public class OrderService {
     /**
      * Tx2 of {@link #createOrder}: transitions a just-persisted order to {@code target}
      * (e.g. {@code stock_reserved} or {@code rejected}) and stages the status-change event.
-     * Enforces the same transition rules as {@link #updateStatus}.
+     * Enforces the allowed transitions ({@code 409} otherwise); a call for the status the order
+     * already has changes nothing. Also the last step of {@link #updateStatus}.
      */
     @Transactional
     public OrderResponse transition(int orderId, OrderStatus target) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> ApiException.notFound("Order " + orderId + " not found"));
         OrderStatus current = OrderStatus.fromValue(order.getStatus());
+        if (current == target) {
+            return OrderResponse.from(order);               // already there: no write, no duplicate event
+        }
         if (!current.canTransitionTo(target)) {
             throw ApiException.conflict(
                     "Invalid status transition: " + current.value() + " -> " + target.value());

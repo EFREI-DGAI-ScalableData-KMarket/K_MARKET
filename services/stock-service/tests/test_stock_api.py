@@ -365,6 +365,26 @@ def test_cycle_expedition(api, warehouse_id):
     assert r.status_code == 200 and r.json()["delivered_at"] is not None
 
 
+def test_expedition_creee_par_orders_service(api, warehouse_id):
+    """orders-service (service_account) crée l'expédition sans entrepôt : celui de la réservation est retenu."""
+    pid, order_id = new_id(), new_id()
+    assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 2}).status_code == 201
+    assert api.post("/stock/reserve", headers=SERVICE,
+                    json={"order_id": order_id, "items": [{"product_id": pid, "quantity": 1}]}).status_code == 201
+    try:
+        assert_error(api.post("/shipments", headers=token("analyst"), json={"order_id": order_id}), 403, "FORBIDDEN")
+        r = api.post("/shipments", headers=SERVICE, json={"order_id": order_id})
+        assert r.status_code == 201, r.text
+        assert r.json()["warehouse_id"] == warehouse_id and r.json()["status"] == "preparing"
+        assert_error(api.post("/shipments", headers=SERVICE, json={"order_id": order_id}), 409, "CONFLICT")  # rejeu
+        assert_error(api.patch(f"/shipments/{r.json()['id']}/status", headers=SERVICE, json={"status": "shipped"}),
+                     403, "FORBIDDEN")                                   # faire avancer : logistique seulement
+        assert_error(api.post("/shipments", headers=SERVICE, json={"order_id": new_id()}), 404, "NOT_FOUND")  # sans réservation
+    finally:
+        api.post("/stock/release", headers=SERVICE, json={"order_id": order_id})
+        api.delete(f"/stock/{pid}", headers=SERVICE)
+
+
 def test_expedition_erreurs(api):
     assert_error(api.post("/shipments", headers=LOGISTICS, json={"order_id": new_id(), "warehouse_id": 999999}),
                  404, "NOT_FOUND")

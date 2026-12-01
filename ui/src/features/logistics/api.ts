@@ -68,6 +68,11 @@ export function useAdvanceShipment() {
   return useMutation({
     mutationFn: ({ id, status }: { id: number; status: ShipmentStatus }) =>
       http<Shipment>(`/v1/shipments/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['logistics', 'shipments'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['logistics', 'shipments'] });
+      // La commande suit son expédition via Kafka (orders-service consomme inventory.shipment-status-changed) :
+      // on relit les commandes un peu après, le temps que l'événement passe.
+      setTimeout(() => qc.invalidateQueries({ queryKey: ['orders'] }), 2_000);
+    },
   });
 }

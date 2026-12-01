@@ -315,12 +315,25 @@ class StockRepository:
                 "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s", [*params, limit, offset]).fetchall()
         return {"items": items, "total": total}
 
-    def create_shipment(self, order_id: int, warehouse_id: int) -> dict:
+    def create_shipment(self, order_id: int, warehouse_id: int | None) -> dict:
+        """Crée l'expédition d'une commande, au statut preparing.
+
+        Sans warehouse_id (appel d'orders-service), l'entrepôt est celui qui porte le plus d'unités
+        réservées pour la commande (réservations non libérées ; à égalité, le plus petit id).
+        409 si la commande a déjà une expédition : orders-service le traite comme « déjà fait ».
+        """
         with self._connect() as conn:
-            if not conn.execute("SELECT 1 FROM inventory.warehouses WHERE id = %s", (warehouse_id,)).fetchone():
-                raise NotFound(f"Entrepôt {warehouse_id} introuvable")
             if conn.execute("SELECT 1 FROM inventory.shipments WHERE order_id = %s", (order_id,)).fetchone():
                 raise Conflict("Une expédition existe déjà pour cette commande")
+            if warehouse_id is None:
+                row = conn.execute(
+                    "SELECT warehouse_id FROM inventory.reservations WHERE order_id = %s AND status <> 'released' "
+                    "GROUP BY warehouse_id ORDER BY sum(quantity) DESC, warehouse_id LIMIT 1", (order_id,)).fetchone()
+                if not row:
+                    raise NotFound(f"Aucune réservation pour la commande {order_id} : entrepôt d'expédition inconnu")
+                warehouse_id = row["warehouse_id"]
+            elif not conn.execute("SELECT 1 FROM inventory.warehouses WHERE id = %s", (warehouse_id,)).fetchone():
+                raise NotFound(f"Entrepôt {warehouse_id} introuvable")
             try:
                 shipment = conn.execute(
                     f"INSERT INTO inventory.shipments (order_id, warehouse_id, status, created_at) "

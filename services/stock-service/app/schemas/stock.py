@@ -84,7 +84,8 @@ class Warehouse(BaseModel):
 #  Expéditions 
 class ShipmentCreate(BaseModel):
     order_id: int
-    warehouse_id: int
+    # Absent : l'entrepôt qui porte le plus d'unités réservées pour la commande (appel d'orders-service).
+    warehouse_id: Optional[int] = None
 
 
 class ShipmentStatusUpdate(BaseModel):

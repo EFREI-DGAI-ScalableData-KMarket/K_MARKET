@@ -40,6 +40,11 @@ class ResilientStockClientTest {
         public StockOperationOutcome release(int orderId) {
             return StockOperationOutcome.UNCERTAIN;
         }
+
+        @Override
+        public StockOperationOutcome createShipment(int orderId) {
+            return StockOperationOutcome.UNCERTAIN;
+        }
     };
 
     private CircuitBreaker newBreaker() {

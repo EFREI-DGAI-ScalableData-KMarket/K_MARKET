@@ -32,9 +32,12 @@ public class TestStockConfiguration {
                 new AtomicReference<>(StockOperationOutcome.DONE);
         public final AtomicReference<StockOperationOutcome> releaseOutcome =
                 new AtomicReference<>(StockOperationOutcome.DONE);
+        public final AtomicReference<StockOperationOutcome> shipmentOutcome =
+                new AtomicReference<>(StockOperationOutcome.DONE);
 
         public final AtomicInteger commitCalls = new AtomicInteger();
         public final AtomicInteger releaseCalls = new AtomicInteger();
+        public final AtomicInteger shipmentCalls = new AtomicInteger();
 
         @Override
         public StockReservationOutcome reserve(int orderId, java.util.List<com.kmarket.ordersservice.entity.OrderItem> lines) {
@@ -51,6 +54,12 @@ public class TestStockConfiguration {
         public StockOperationOutcome release(int orderId) {
             releaseCalls.incrementAndGet();
             return releaseOutcome.get();
+        }
+
+        @Override
+        public StockOperationOutcome createShipment(int orderId) {
+            shipmentCalls.incrementAndGet();
+            return shipmentOutcome.get();
         }
     }
 }

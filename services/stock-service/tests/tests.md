@@ -47,10 +47,11 @@ Ce que les 21 `PASSED` démontrent :
 | `test_commit_release_commande_inconnue` | `commit` ou `release` sur une commande inconnue renvoie 404 | — |
 | `test_reserve_concurrent_sans_survente` | 8 commandes simultanées veulent chacune tout le stock d'un entrepôt. Le stock ne passe jamais sous zéro, et la baisse correspond exactement au nombre de réservations acceptées | Cohérence sous concurrence |
 
-**Expéditions, onglet Logistique (3)**
+**Expéditions, onglet Logistique (4)**
 
 | Test | Ce qu'il vérifie |
 |---|---|
 | `test_cycle_expedition` | Création en `preparing`. Doublon refusé. Passage direct à `delivered` refusé. `shipped` remplit `shipped_at`. Retour à `preparing` refusé. `delivered` remplit `delivered_at` |
+| `test_expedition_creee_par_orders_service` | `service_account` crée l'expédition sans entrepôt : celui de la réservation est retenu. Rejeu : 409 (orders-service le traite comme « déjà fait »). `analyst` : 403. `service_account` ne peut pas la faire avancer (403). Commande sans réservation : 404 |
 | `test_expedition_erreurs` | Entrepôt ou expédition inconnus : 404 ; statut inventé : 400 |
 | `test_liste_expeditions_filtre_et_pagination` | Le filtre par statut fonctionne. La page 1 et la page 2 ne se recouvrent pas. Les plus récentes arrivent en premier. Une `limit` au-delà de 200 est refusée |

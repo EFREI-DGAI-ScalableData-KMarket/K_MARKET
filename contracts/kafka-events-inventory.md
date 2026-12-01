@@ -4,10 +4,10 @@ Publication par **outbox transactionnelle** : chaque modification écrit son év
 `inventory.outbox` dans la même transaction ; le relais `stock-outbox-relay` le publie ensuite dans Kafka.
 Garantie **au moins une fois** : un événement peut arriver deux fois -> dédupliquer sur `event_id`.
 
-| Topic | Partitions | Clé | Émis par |
-|---|---|---|---|
-| `inventory.stock-changed` | 4 | `warehouse_id` | `POST /stock`, `POST /stock/reserve`, `POST /stock/release`, `PUT /stock/{id}/warehouses/{wid} `|
-| `inventory.shipment-status-changed` | 4 | `warehouse_id` | `POST /shipments`, `PATCH /shipments/{id}/status` |
+| Topic | Partitions | Clé | Émis par | Consommé par |
+|---|---|---|---|---|
+| `inventory.stock-changed` | 4 | `warehouse_id` | `POST /stock`, `POST /stock/reserve`, `POST /stock/release`, `PUT /stock/{id}/warehouses/{wid}` ; seed (état initial) | job temps réel Spark, data lake |
+| `inventory.shipment-status-changed` | 4 | `warehouse_id` | `POST /shipments`, `PATCH /shipments/{id}/status` ; seed (statut courant de ses expéditions) | orders-service (suivi de commande), data lake |
 
 La clé `warehouse_id` garantit l'ordre des événements d'un même entrepôt (même partition).
 
@@ -53,3 +53,9 @@ La clé `warehouse_id` garantit l'ordre des événements d'un même entrepôt (m
 ```
 
 `previous_status` vaut `null` à la création (`status: preparing`).
+
+**orders-service** (groupe `orders-service-shipments`, `ShipmentStatusListener`) fait suivre la commande :
+`shipped` puis `delivered`. L'expédition est créée par orders-service lui-même quand la commande passe en
+`preparing` (`POST /shipments`). Le traitement est idempotent sans table d'`event_id` : si la commande a
+déjà le statut visé, ou est plus avancée, l'événement ne change rien (rejeu, livraison « au moins une fois »,
+événements du seed).

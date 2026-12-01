@@ -19,7 +19,8 @@ READ = Depends(require_roles("admin", "logistics", "analyst", "catalog_manager",
 UPDATE = Depends(require_roles("admin", "logistics", "service_account"))                        # mettre à jour le stock
 WAREHOUSES = Depends(require_roles("admin", "logistics", "analyst"))                            # GET /warehouses
 SHIPMENTS_READ = Depends(require_roles("admin", "logistics", "analyst"))
-LOGISTICS = Depends(require_roles("admin", "logistics"))                                        # écrire les expéditions
+LOGISTICS = Depends(require_roles("admin", "logistics"))                                        # faire avancer une expédition
+SHIPMENT_CREATE = Depends(require_roles("admin", "logistics", "service_account"))               # orders-service, au passage en preparing
 WAREHOUSE_NAMES = Depends(require_roles("admin", "logistics", "analyst", "catalog_manager"))    # id + nom seulement
 
 # - STOCK
@@ -103,7 +104,7 @@ def get_shipments(
     return repo.get_shipments(warehouse_id, status, limit, offset)
 
 
-@router.post("/shipments", status_code=201, response_model=Shipment, dependencies=[LOGISTICS])
+@router.post("/shipments", status_code=201, response_model=Shipment, dependencies=[SHIPMENT_CREATE])
 def create_shipment(body: ShipmentCreate):
     return repo.create_shipment(body.order_id, body.warehouse_id)
 

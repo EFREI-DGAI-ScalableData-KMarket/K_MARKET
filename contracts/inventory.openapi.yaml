@@ -386,9 +386,12 @@ paths:
       tags: [Shipments]
       summary: Créer l'expédition d'une commande
       description: |
-        Appelé par la logistique quand la commande passe en `preparing`.
-        Le service Stock ne modifie pas le statut de la commande (données du service Commandes).
-        Rôles : logistics, admin.
+        Appelé par orders-service (service_account) quand la commande passe en `preparing`,
+        ou par la logistique. Sans `warehouse_id`, l'entrepôt retenu est celui qui porte le plus
+        d'unités réservées pour la commande (réservations non libérées ; à égalité, le plus petit id).
+        Le service Stock ne modifie pas le statut de la commande (données du service Commandes) :
+        il publie `shipment_status_changed`, qu'orders-service consomme.
+        Rôles : logistics, admin, service_account.
       requestBody:
         required: true
         content:
@@ -404,12 +407,12 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
-          description: Entrepôt inexistant
+          description: Entrepôt inexistant, ou aucune réservation pour la commande (sans `warehouse_id`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Expédition déjà existante pour cette commande
+          description: Expédition déjà existante pour cette commande (orders-service le traite comme « déjà fait »)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -640,10 +643,13 @@ components:
 
     ShipmentCreate:
       type: object
-      required: [order_id, warehouse_id]
+      required: [order_id]
       properties:
         order_id: { type: integer, example: 1234 }
-        warehouse_id: { type: integer, example: 1 }
+        warehouse_id:
+          type: integer
+          example: 1
+          description: Facultatif. Absent, l'entrepôt des réservations de la commande.
 
     Shipment:
       type: object
