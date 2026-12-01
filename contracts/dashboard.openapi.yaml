@@ -49,6 +49,24 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/logistics:
+    get:
+      summary: Onglet Logistique — remplissage des entrepôts, historique 24 h et répartition des expéditions
+      description: >
+        Rôles : admin, analyst, logistics (comme GET /v1/warehouses dans la matrice du sujet ; pas catalog_manager).
+        Tous les chiffres viennent de la zone consumption du data lake (tables décrites dans docs/lake-logistics-tables.md),
+        calculés par Spark à partir des événements Kafka de stock et de livraison (volets 2 et 4).
+        Lake injoignable ou tables pas encore écrites : 200 avec status no_data et des listes vides.
+        Les actions sur les expéditions (passer à l'étape suivante) restent sur le service Stock (/v1/shipments).
+      operationId: getDashboardLogistics
+      responses:
+        "200":
+          description: Chiffres de l'onglet Logistique
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogisticsSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /health:
     get:
       summary: Santé du service (public)
@@ -115,6 +133,54 @@ components:
               hour: { type: integer, minimum: 0, maximum: 23, description: "Heure locale (Europe/Paris)" }
               today: { type: [integer, "null"], description: "null pour une heure pas encore commencée" }
               yesterday: { type: [integer, "null"], description: "null sans historique" }
+    LogisticsSummary:
+      type: object
+      required: [status, data_as_of, near_full_threshold, warehouses, history, shipments]
+      properties:
+        status:
+          type: string
+          enum: [ok, no_data]
+          description: "no_data : lake injoignable ou tables consumption pas encore écrites"
+        data_as_of:
+          type: [string, "null"]
+          format: date-time
+          description: Fin du dernier calcul dans le lake (computed_at le plus récent des trois tables)
+        near_full_threshold: { type: number, example: 0.9, description: "Seuil de saturation proche (fill_rate strictement supérieur)" }
+        warehouses:
+          type: array
+          description: État courant, un élément par entrepôt, triés par identifiant
+          items:
+            type: object
+            required: [warehouse_id, name, used_units, capacity_units, fill_rate, status, measured_at]
+            properties:
+              warehouse_id: { type: integer }
+              name: { type: string }
+              used_units: { type: integer }
+              capacity_units: { type: integer }
+              fill_rate: { type: number, description: "used_units / capacity_units, de 0 à 1" }
+              status: { type: string, enum: [normal, near_full], description: "near_full si fill_rate > near_full_threshold" }
+              measured_at: { type: string, format: date-time, description: "Heure du dernier événement de stock pris en compte" }
+        history:
+          type: array
+          description: Taux de remplissage par heure sur les 24 dernières heures, par entrepôt puis par heure croissante
+          items:
+            type: object
+            required: [warehouse_id, hour, fill_rate]
+            properties:
+              warehouse_id: { type: integer }
+              hour: { type: string, format: date-time, description: "Début de l'heure" }
+              fill_rate: { type: number, description: "Dernière valeur connue dans cette heure" }
+        shipments:
+          type: array
+          description: Expéditions par statut et par entrepôt (état courant), triées par identifiant d'entrepôt
+          items:
+            type: object
+            required: [warehouse_id, preparing, shipped, delivered]
+            properties:
+              warehouse_id: { type: integer }
+              preparing: { type: integer }
+              shipped: { type: integer }
+              delivered: { type: integer }
     Summary:
       type: object
       required: [data_as_of, today, hourly, stock_alerts, warehouses, comparison]

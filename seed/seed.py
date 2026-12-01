@@ -365,6 +365,26 @@ def warehouse_snapshot(wid, capacity, used_units, now):
             "occurred_at": now.isoformat(), "warehouse_id": wid,
             "warehouse_used_units": used_units, "warehouse_capacity_units": capacity}
 
+def stock_initial(pid, wid, qty, capacity, used_units, now):
+    """Stock de départ d'un produit dans un entrepôt, au format de stock-service (_emit_stock_changed, reason
+    « initial »). Avec ces événements, le data lake reconstruit le stock de chaque produit à partir de Kafka
+    seul : sans eux, un produit qui n'a jamais bougé n'apparaîtrait dans aucun événement."""
+    return {"event_id": str(uuid.uuid4()), "event_type": "stock_changed", "occurred_at": now.isoformat(),
+            "warehouse_id": wid, "product_id": pid, "delta": qty, "quantity": qty, "reason": "initial",
+            "order_id": None, "warehouse_used_units": used_units, "warehouse_capacity_units": capacity}
+
+
+SHIPMENT_PREVIOUS = {"preparing": None, "shipped": "preparing", "delivered": "shipped"}
+
+
+def shipment_state(ship_id, order_id, wid, status, created, shipped, delivered):
+    """Statut courant d'une expédition du seed, au format de stock-service (_emit_shipment), daté de sa
+    dernière étape. Le data lake compte les expéditions par statut à partir de ces événements."""
+    return {"event_id": str(uuid.uuid4()), "event_type": "shipment_status_changed",
+            "occurred_at": (delivered or shipped or created).isoformat(), "warehouse_id": wid,
+            "shipment_id": ship_id, "order_id": order_id, "status": status,
+            "previous_status": SHIPMENT_PREVIOUS[status]}
+
 # Commandes, paiements, réservations, livraisons
 
 def status_for_age(age):
@@ -642,6 +662,11 @@ def main():
             ins("INSERT INTO inventory.outbox (topic, event_key, payload) VALUES %s",
                 [("inventory.stock-changed", str(wid), Json(warehouse_snapshot(wid, cap, used.get(wid, 0), now)))
                  for wid, _name, cap, _fill in warehouses])
+            # Et le stock de départ de chaque produit dans chaque entrepôt (lu par le data lake).
+            capacity = {wid: cap for wid, _name, cap, _fill in warehouses}
+            ins("INSERT INTO inventory.outbox (topic, event_key, payload) VALUES %s",
+                [("inventory.stock-changed", str(wid), Json(stock_initial(pid, wid, qty, capacity[wid], used[wid], now)))
+                 for pid, wid, qty, _ts in stock_rows])
 
             # orders.customers.id == auth.users.id (JWT sub) : la nouvelle table n'a plus de
             # colonne user_id. customer_rows porte un uid final (row[4]) utilisé seulement
@@ -668,6 +693,10 @@ def main():
                 if buf["s"]:
                     ins("INSERT INTO inventory.shipments (id, order_id, warehouse_id, status, created_at, "
                         "shipped_at, delivered_at) VALUES %s", buf["s"])
+                    # Statut courant de chaque expédition, publié dans Kafka par le relais (lu par le data lake).
+                    ins("INSERT INTO inventory.outbox (topic, event_key, payload) VALUES %s",
+                        [("inventory.shipment-status-changed", str(row[2]), Json(shipment_state(*row)))
+                         for row in buf["s"]])
 
                 for k, key in (("orders", "o"), ("items", "i"), ("payments", "p"),
                                ("reservations", "r"), ("shipments", "s"), ("idem_keys", "k")):
