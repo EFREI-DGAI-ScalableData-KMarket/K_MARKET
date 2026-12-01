@@ -20,7 +20,7 @@ SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 PYTHON ?= python3
 
 up: .env         ## Démarre les bases + seed (rien d'autre)
-	$(call compose_up,)ƒ
+	$(call compose_up,)
 
 up-lake: .env    ## Démarre les bases + seed + MinIO (Data Lake)
 	$(call compose_up,--profile lake)
