@@ -17,9 +17,10 @@ SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \
 	--conf spark.jars.ivy=/tmp/.ivy2 \
 	--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
+PYTHON ?= python3
 
 up: .env         ## Démarre les bases + seed (rien d'autre)
-	$(call compose_up,)
+	$(call compose_up,)ƒ
 
 up-lake: .env    ## Démarre les bases + seed + MinIO (Data Lake)
 	$(call compose_up,--profile lake)
@@ -163,9 +164,9 @@ test-catalog: .env   ## Tests d'intégration du service Catalogue (pile lancée 
 kafka-tail:      ## Événements Kafka en direct (make kafka-tail TOPIC=inventory.shipment-status-changed)
 	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
 	  --topic $(or $(TOPIC),inventory.stock-changed) --from-beginning --property print.key=true
-traffic: .env    ## Trafic de démo (make traffic DURATION=300 RPS=10 [SALES=1 HOT=23,154])
-	@set -a && . ./.env && set +a && python scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
 
+traffic: .env
+	@set -a && . ./.env && set +a && $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
 realtime:        ## Lance le job Spark temps réel (lecture Kafka ; console pour l'instant)
 	$(SPARK_SUBMIT) /opt/spark-apps/streaming/realtime.py
 
