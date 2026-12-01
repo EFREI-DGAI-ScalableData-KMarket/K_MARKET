@@ -138,8 +138,16 @@ def read(topic: str, schema: StructType):
                .withColumn("occurred_at", col("occurred_at").cast("timestamp")))
 
 def orders_per_minute(orders):
-    """KPI par minute d'événement. Le CA n'est compté qu'au passage à « paid »."""
+    """KPI par minute d'événement, selon docs/kpi-definitions.md (contrat commun avec le batch du lake).
+
+    Les passages « paid → cancelled » (commande remboursée) sont comptés à part : dashboard-service
+    affiche le net (payées − annulées après paiement), comme le batch du lake, qui ne voit que le
+    statut final et exclut les commandes annulées. Des compteurs séparés plutôt qu'un −1 : les
+    colonnes de analytics.kpi_minute restent positives (CHECK >= 0), et le remboursé reste visible.
+    """
     becomes_paid = (col("status") == "paid") & (col("previous_status").isNull() | (col("previous_status") != "paid"))
+    # Seule transition qui annule un paiement (OrderStatus.java : PAID → CANCELLED ; PREPARING ne s'annule pas).
+    paid_then_cancelled = (col("status") == "cancelled") & (col("previous_status") == "paid")
     becomes_failed = (col("status") == "payment_failed") & (col("previous_status").isNull() | (col("previous_status") != "payment_failed"))
     return (orders
             .withWatermark("occurred_at", WATERMARK)
@@ -148,6 +156,8 @@ def orders_per_minute(orders):
             .agg(sum_(when(col("event_type") == "order_placed", 1).otherwise(0)).alias("orders_placed"),
                  sum_(when(becomes_paid, 1).otherwise(0)).alias("orders_paid"),
                  sum_(when(becomes_paid, col("total_cents")).otherwise(0)).alias("revenue_cents"),
+                 sum_(when(paid_then_cancelled, 1).otherwise(0)).alias("orders_refunded"),
+                 sum_(when(paid_then_cancelled, col("total_cents")).otherwise(0)).alias("refunded_cents"),
                  sum_(when(becomes_failed, 1).otherwise(0)).alias("payments_failed")))
 
 
@@ -199,11 +209,13 @@ HAVING SUM(net_units) > 0
 """
 
 KPI_UPSERT = """
-INSERT INTO analytics.kpi_minute (window_start, window_end, orders_placed, orders_paid, revenue_cents, payments_failed, updated_at)
-VALUES (%s, %s, %s, %s, %s, %s, now())
+INSERT INTO analytics.kpi_minute (window_start, window_end, orders_placed, orders_paid, revenue_cents,
+                                  orders_refunded, refunded_cents, payments_failed, updated_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
 ON CONFLICT (window_start) DO UPDATE SET
   orders_placed = EXCLUDED.orders_placed, orders_paid = EXCLUDED.orders_paid,
-  revenue_cents = EXCLUDED.revenue_cents, payments_failed = EXCLUDED.payments_failed, updated_at = now()
+  revenue_cents = EXCLUDED.revenue_cents, orders_refunded = EXCLUDED.orders_refunded,
+  refunded_cents = EXCLUDED.refunded_cents, payments_failed = EXCLUDED.payments_failed, updated_at = now()
 """
 
 DEMAND_UPSERT = """
@@ -296,7 +308,8 @@ log.info("métriques du flux sur :%d/metrics", METRICS_PORT)
 orders = read("orders.events", ORDER_EVENT)
 stock = read("inventory.stock-changed", STOCK_EVENT)
 to_postgres(orders_per_minute(orders), "kpi_orders", KPI_UPSERT,
-            ["window_start", "window_end", "orders_placed", "orders_paid", "revenue_cents", "payments_failed"])
+            ["window_start", "window_end", "orders_placed", "orders_paid", "revenue_cents",
+             "orders_refunded", "refunded_cents", "payments_failed"])
 to_postgres(demand_per_minute(stock), "demand", DEMAND_UPSERT,
             ["window_start", "window_end", "product_id", "net_units"], after=evaluate_stock_alerts)
 # near_full apparaît deux fois : la 2e alimente le CASE de near_full_since (paramètres positionnels).

@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS analytics.kpi_minute (
     orders_paid     INTEGER     NOT NULL CHECK (orders_paid >= 0),
     revenue_cents   BIGINT      NOT NULL CHECK (revenue_cents >= 0),
     payments_failed INTEGER     NOT NULL CHECK (payments_failed >= 0),
+    -- Commandes payées puis annulées (remboursées) : le net = payées − remboursées (docs/kpi-definitions.md)
+    orders_refunded INTEGER     NOT NULL DEFAULT 0 CHECK (orders_refunded >= 0),
+    refunded_cents  BIGINT      NOT NULL DEFAULT 0 CHECK (refunded_cents >= 0),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kpi_minute_updated ON analytics.kpi_minute (updated_at);

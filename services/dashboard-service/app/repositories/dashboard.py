@@ -6,8 +6,9 @@ DAY_START = "(date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 
 
 TODAY = f"""
 SELECT COALESCE(SUM(orders_placed), 0)::bigint   AS orders,
-       COALESCE(SUM(orders_paid), 0)::bigint     AS orders_paid,
-       COALESCE(SUM(revenue_cents), 0)::bigint   AS revenue_cents,
+       -- Net des commandes payées puis annulées (remboursées) : docs/kpi-definitions.md, règle R3
+       COALESCE(SUM(orders_paid - orders_refunded), 0)::bigint    AS orders_paid,
+       COALESCE(SUM(revenue_cents - refunded_cents), 0)::bigint   AS revenue_cents,
        COALESCE(SUM(payments_failed), 0)::bigint AS payments_failed
 FROM analytics.kpi_minute
 WHERE window_start >= {DAY_START}
@@ -16,7 +17,7 @@ WHERE window_start >= {DAY_START}
 HOURLY = f"""
 SELECT date_trunc('hour', window_start)  AS hour,
        SUM(orders_placed)::bigint        AS orders,
-       SUM(revenue_cents)::bigint        AS revenue_cents
+       SUM(revenue_cents - refunded_cents)::bigint AS revenue_cents
 FROM analytics.kpi_minute
 WHERE window_start >= {DAY_START}
 GROUP BY 1
