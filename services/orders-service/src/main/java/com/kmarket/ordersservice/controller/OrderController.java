@@ -5,6 +5,7 @@ import com.kmarket.ordersservice.dto.OrderDetailResponse;
 import com.kmarket.ordersservice.dto.OrderListResponse;
 import com.kmarket.ordersservice.dto.OrderResponse;
 import com.kmarket.ordersservice.dto.OrderStatusUpdateRequest;
+import com.kmarket.ordersservice.dto.ProductOrderedResponse;
 import com.kmarket.ordersservice.exception.ApiException;
 import com.kmarket.ordersservice.security.OrderOwnership;
 import com.kmarket.ordersservice.service.OrderService;
@@ -45,8 +46,8 @@ public class OrderController {
      * {@code status} and/or {@code customer_id}, with offset/limit pagination.
      *
      * <p>Role rule: {@code admin}/{@code analyst}/{@code logistics}/{@code service_account}
-     * (see SecurityConfig). Ownership: non-privileged callers are scoped to their own
-     * orders; the requested {@code customer_id} cannot point at another customer.</p>
+     * list all orders (or one customer's with {@code customer_id}); {@code customer} lists
+     * only their own; {@code catalog_manager} is refused with 403 (see SecurityConfig).</p>
      */
     @GetMapping
     public OrderListResponse listOrders(
@@ -63,10 +64,13 @@ public class OrderController {
             throw ApiException.badRequest("offset must be >= 0");
         }
         int effectiveLimit = Math.min(limit, MAX_LIMIT);
-        if (customerId==null){
+        // Un rôle interne (admin, analyst, logistics, service_account) sans filtre voit toutes
+        // les commandes (customerId reste null). Un client est toujours ramené à ses propres
+        // commandes ; demander celles d'un autre client renvoie 404 (assertCanRead).
+        if (customerId == null && !orderOwnership.isPrivileged(authentication)) {
             customerId = orderOwnership.parseSubjectId(authentication);
         }
-        orderOwnership.assertCanRead(authentication,customerId);
+        orderOwnership.assertCanRead(authentication, customerId);
         return orderService.listOrders(status, customerId, effectiveLimit, offset);
     }
 
@@ -119,6 +123,16 @@ public class OrderController {
         OrderDetailResponse order = orderService.getOrder(orderId);
         orderOwnership.assertCanReadOrNotFound(authentication, order.customerId(), orderId);
         return order;
+    }
+
+    /**
+     * {@code GET /orders/products/{product_id}/ordered} — internal: has this product ever been
+     * ordered? catalog-service calls it with its service_account before {@code deleteProduct}
+     * (an ordered product is archived, never deleted). Roles: service_account, admin (SecurityConfig).
+     */
+    @GetMapping("/products/{product_id}/ordered")
+    public ProductOrderedResponse isProductOrdered(@PathVariable("product_id") int productId) {
+        return new ProductOrderedResponse(productId, orderService.isProductOrdered(productId));
     }
 
     /**

@@ -138,6 +138,15 @@ public class OrderService {
     }
 
     /**
+     * Whether a product has already been ordered (any order line, whatever the order status).
+     * catalog-service calls this before deleting a product: an ordered product is archived, never deleted.
+     */
+    @Transactional(readOnly = true)
+    public boolean isProductOrdered(int productId) {
+        return orderItemRepository.existsByProductId(productId);
+    }
+
+    /**
      * Updates an order's status (internal / logistics use), enforcing the allowed
      * {@link OrderStatus} transitions.
      *

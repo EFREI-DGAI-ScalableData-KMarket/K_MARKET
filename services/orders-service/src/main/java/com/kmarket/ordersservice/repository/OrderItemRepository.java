@@ -10,4 +10,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Integer> {
 
     /** The lines of a given order, ordered by their id for a stable response. */
     List<OrderItem> findByOrderIdOrderById(Integer orderId);
+
+    /** Whether at least one order line references the product (served by the index on order_items.product_id). */
+    boolean existsByProductId(Integer productId);
 }

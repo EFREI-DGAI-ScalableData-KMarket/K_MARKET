@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { createBrowserRouter, redirect, type LoaderFunctionArgs } from 'react-router';
 import { Layout } from './Layout';
-import { GESTION, GESTION_LOGIN } from './paths';
+import { GESTION, GESTION_LOGIN, SHOP_LOGIN, SHOP_ORDERS, safeShopNext } from './paths';
 import { ensureSession, getRoles, logout } from '../auth/auth';
 import { canTab, isInternal, type Tab } from '../auth/permissions';
 import { CatalogPage } from '../features/catalog/CatalogPage';
@@ -16,6 +16,8 @@ import { ShopLayout } from '../features/shop/ShopLayout';
 import { ShopHome } from '../features/shop/ShopHome';
 import { ProductPage } from '../features/shop/ProductPage';
 import { CartPage } from '../features/shop/CartPage';
+import { ShopLoginPage } from '../features/shop/ShopLoginPage';
+import { MyOrderPage, MyOrdersPage } from '../features/shop/MyOrdersPage';
 
 /**
  * Espace de gestion : session valide (au besoin renouvelée) ET rôle de l'équipe.
@@ -36,6 +38,30 @@ async function skipIfLoggedIn() {
   return (await ensureSession()) && isInternal(getRoles()) ? redirect(GESTION) : null;
 }
 
+/**
+ * Boutique : reprend la session du client s'il y en a une (refresh token en sessionStorage), sans jamais bloquer.
+ * Sans refresh token, aucun appel réseau : le visiteur reste anonyme.
+ */
+async function restoreSession() {
+  await ensureSession();
+  return null;
+}
+
+/** Client déjà connecté : pas besoin de la page de connexion, retour à la page demandée. */
+async function skipIfCustomer({ request }: LoaderFunctionArgs) {
+  if ((await ensureSession()) && getRoles().includes('customer')) {
+    throw redirect(safeShopNext(new URL(request.url).searchParams.get('next')));
+  }
+  return null;
+}
+
+/** Pages du compte client : connexion client obligatoire, puis retour à la page demandée. */
+async function requireCustomer({ request }: LoaderFunctionArgs) {
+  if ((await ensureSession()) && getRoles().includes('customer')) return null;
+  const url = new URL(request.url);
+  throw redirect(`${SHOP_LOGIN}?next=${encodeURIComponent(url.pathname + url.search)}`);
+}
+
 /** Onglet réservé : la page s'affiche seulement si le rôle y a droit (le lien du menu, lui, est grisé). */
 function guard(tab: Tab, page: ReactElement) {
   const Guarded = () => (canTab(getRoles(), tab) ? page : <AccessDenied tab={tab} />);
@@ -47,10 +73,15 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <ShopLayout />,
+    loader: restoreSession,
+    HydrateFallback: () => null,
     children: [
       { index: true, element: <ShopHome /> },
       { path: 'produit/:id', element: <ProductPage /> },
       { path: 'panier', element: <CartPage /> },
+      { path: SHOP_LOGIN.slice(1), element: <ShopLoginPage />, loader: skipIfCustomer },
+      { path: SHOP_ORDERS.slice(1), element: <MyOrdersPage />, loader: requireCustomer },
+      { path: `${SHOP_ORDERS.slice(1)}/:id`, element: <MyOrderPage />, loader: requireCustomer },
     ],
   },
   { path: GESTION_LOGIN, element: <LoginPage />, loader: skipIfLoggedIn, HydrateFallback: () => null },

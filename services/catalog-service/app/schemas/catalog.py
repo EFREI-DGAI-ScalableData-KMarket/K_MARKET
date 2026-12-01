@@ -14,7 +14,7 @@ from app.core.security import WRITE_ROLES, require_roles, sees_archived
 from app.schemas.types import (
     InitialStock, Product, ProductFilter, ProductInput, ProductPage, ProductStatus, ProductUpdateInput, to_product,
 )
-from app.services import stock_client
+from app.services import orders_client, stock_client
 from app.services.catalog import CatalogService
 
 _service: CatalogService | None = None
@@ -109,6 +109,21 @@ class Mutation:
     def archiveProduct(self, info: Info, product_id: int) -> Product:
         require_roles(info, *WRITE_ROLES)
         return to_product(service().set_status(product_id, "inactive"))
+
+    @strawberry.mutation(description="Supprimer un produit jamais commandé, avec son stock. Déjà commandé : "
+                                     "CONFLICT (l'archiver). Commandes ou Stock injoignable : UPSTREAM_ERROR, rien n'est supprimé")
+    def deleteProduct(self, info: Info, product_id: int) -> bool:
+        require_roles(info, *WRITE_ROLES)
+        if service().get_product(product_id) is None:
+            raise gql_error("NOT_FOUND", f"Produit {product_id} introuvable")
+        # 1. Le service Commandes est le seul à savoir si le produit a été commandé (le catalogue ne lit pas order_items).
+        if orders_client.product_ordered(product_id):
+            raise gql_error("CONFLICT", "Produit déjà commandé : il ne peut pas être supprimé, archivez-le")
+        # 2. Le stock d'abord : s'il échoue, le produit reste intact (pas de stock orphelin d'un produit supprimé).
+        stock_client.delete_stock(product_id)
+        # 3. Le produit en dernier.
+        service().delete_product(product_id)
+        return True
 
     @strawberry.mutation(description="Réactiver un produit archivé")
     def reactivateProduct(self, info: Info, product_id: int) -> Product:

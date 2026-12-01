@@ -244,4 +244,12 @@ type Mutation {
 
   "Réactiver un produit archivé"
   reactivateProduct(product_id: Int!): Product!
+
+  """
+  Supprimer un produit jamais commandé, avec son stock (DELETE /stock/{product_id} du service Stock).
+  Le service Catalogue demande d'abord au service Commandes si le produit a déjà été commandé
+  (GET /orders/products/{product_id}/ordered, compte technique) : si oui, CONFLICT, il faut l'archiver.
+  Commandes ou Stock injoignable : UPSTREAM_ERROR, rien n'est supprimé. Rôles : admin, catalog_manager.
+  """
+  deleteProduct(product_id: Int!): Boolean!
 }

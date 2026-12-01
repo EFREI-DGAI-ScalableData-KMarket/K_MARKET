@@ -16,7 +16,11 @@ export function StatusSteps({ status }: { status: OrderStatus }) {
   if (index === null) {
     return (
       <p className="m-0 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-muted">
-        {status === 'cancelled' ? 'Commande annulée : elle ne sera pas expédiée.' : 'Paiement refusé : la commande ne sera pas expédiée.'}
+        {status === 'cancelled'
+          ? 'Commande annulée : elle ne sera pas expédiée.'
+          : status === 'rejected'
+            ? "Stock insuffisant : la commande a été refusée, aucun paiement n'a été tenté."
+            : 'Paiement refusé : la commande ne sera pas expédiée.'}
       </p>
     );
   }

@@ -136,6 +136,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?voir .env}
       # Appel à POST /stock après création d'un produit
       STOCK_URL: http://stock-service:8002/v1
+      ORDERS_URL: http://orders-service:8001/v1   # deleteProduct : « produit déjà commandé ? »
       AUTH_URL: http://auth-service:8005/v1
       CATALOG_API_KEY: ${CATALOG_API_KEY:?voir .env}
       OTEL_SERVICE_NAME: catalog-service
@@ -162,6 +163,7 @@ services:
       ORDERS_DB_USER: orders_svc
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?voir .env}
       JWT_SECRET: ${JWT_SECRET:?voir .env}
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces   # traces OpenTelemetry (Jaeger)
       # Broker interne (listener INTERNAL). Le relais outbox tourne dans le
       # service orders-outbox-relay dédié (profil "stream"), pas ici.
       KAFKA_BOOTSTRAP: kafka:19092
@@ -206,6 +208,7 @@ services:
       AUTH_DB_USER: auth_svc
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?voir .env}
       JWT_SECRET: ${JWT_SECRET:?voir .env}
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces   # traces OpenTelemetry (Jaeger)
     ports:
       - "127.0.0.1:8005:8005"
     depends_on:
@@ -223,6 +226,7 @@ services:
       PAYMENTS_DB_USER: payments_svc
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?voir .env}
       JWT_SECRET: ${JWT_SECRET:?voir .env}
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces   # traces OpenTelemetry (Jaeger)
     ports:
       - "127.0.0.1:8003:8003"
     depends_on:
@@ -354,6 +358,7 @@ services:
       ORDERS_DB_USER: orders_svc
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?voir .env}
       JWT_SECRET: ${JWT_SECRET:?voir .env}
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces   # traces OpenTelemetry (Jaeger)
       KAFKA_BOOTSTRAP: kafka:19092
       ORDERS_OUTBOX_RELAY_ENABLED: "true"
       SERVER_PORT: "0"

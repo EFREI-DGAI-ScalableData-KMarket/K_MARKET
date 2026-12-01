@@ -1,8 +1,34 @@
 groups:
+  # Règles d'enregistrement : une seule série par service, quel que soit le langage.
+  # Utilisées par les alertes, Grafana et l'onglet Observabilité (même règle partout).
+  - name: kmarket-http
+    rules:
+      # Requêtes par seconde, par service et classe de statut ("2xx", "4xx", "5xx").
+      # Python : prometheus-fastapi-instrumentator (status déjà groupé en "2xx"…).
+      # Java : Micrometer (status "500"…), ramené à sa classe par label_replace.
+      # Les lectures de Prometheus (/metrics en Python, /actuator en Java, toutes les 5 s) ne sont pas du trafic : exclues.
+      - record: job_status:http_requests:rate1m
+        expr: |
+          sum by (job, status) (rate(http_requests_total{handler!="/metrics"}[1m]))
+          or
+          sum by (job, status) (
+            label_replace(
+              rate(http_server_requests_seconds_count{uri!~".*actuator.*"}[1m]),
+              "status", "${1}xx", "status", "([1-5])[0-9][0-9]"
+            )
+          )
+
+      # p95 du temps de réponse, par service (secondes).
+      - record: job:http_request_duration_seconds:p95_1m
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{handler!="/metrics"}[1m])))
+          or
+          histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{uri!~".*actuator.*"}[1m])))
+
   - name: kmarket
     rules:
       - alert: ServiceDown
-        expr: up{job=~"stock-service|catalog-service|gateway"} == 0
+        expr: up{job=~"stock-service|catalog-service|orders-service|payment-service|auth-service|dashboard|gateway"} == 0
         labels: { severity: critical }
         annotations:
           summary: "{{ $labels.job }} ne répond plus"
@@ -10,16 +36,15 @@ groups:
 
       - alert: HighErrorRate
         expr: |
-          sum by (job) (rate(http_requests_total{status="5xx"}[1m]))
-            / sum by (job) (rate(http_requests_total[1m])) > 0.05
+          sum by (job) (job_status:http_requests:rate1m{status="5xx"})
+            / sum by (job) (job_status:http_requests:rate1m) > 0.05
         for: 30s
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.job }} : plus de 5 % d'erreurs 5xx"
 
       - alert: SlowResponses
-        expr: |
-          histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket[1m]))) > 0.5
+        expr: job:http_request_duration_seconds:p95_1m > 0.5
         for: 1m
         labels: { severity: warning }
         annotations:
@@ -46,6 +71,15 @@ groups:
         labels: { severity: warning, job: gateway }
         annotations:
           summary: "gateway : plus de 5 % de réponses 5xx"
+
+      # Resilience4j (orders-service) : circuit ouvert vers catalog, stock ou payment.
+      # L'état alterne open -> half_open -> open tant que le service appelé est arrêté (attente de 2 à 5 s) :
+      # max_over_time garde l'alerte active pendant ces bascules.
+      - alert: CircuitOpen
+        expr: max by (job, name) (max_over_time(resilience4j_circuitbreaker_state{state="open"}[30s])) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} : circuit ouvert vers {{ $labels.name }} (appels coupés, réponse 502 immédiate)"
 
       - alert: KafkaConsumerLag
         expr: sum by (job, consumergroup) (kafka_consumergroup_lag) > 1000

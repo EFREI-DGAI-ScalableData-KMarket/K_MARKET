@@ -269,6 +269,44 @@ def test_stock_initial_refuse_le_produit_est_supprime():
     assert body.get("errors") and body["errors"][0]["extensions"]["code"] in {"NOT_FOUND", "UPSTREAM_ERROR"}
     assert page(limit=1)["total"] == before
 
+DELETE = "mutation($id: Int!) { deleteProduct(product_id: $id) }"
+
+
+def orders_disponible() -> bool:
+    """deleteProduct interroge le service Commandes : absent en CI (pile réduite), les tests concernés sont ignorés."""
+    try:
+        return httpx.get(f"{URL.rsplit('/catalog', 1)[0]}/orders/products/1/ordered", headers=token("admin"), timeout=5).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def test_delete_product_roles_et_produit_inconnu():
+    assert_error(gql(DELETE, {"id": 1}, headers=ANONYMOUS), "UNAUTHORIZED")
+    assert_error(gql(DELETE, {"id": 1}, headers=CUSTOMER), "FORBIDDEN")
+    assert_error(gql(DELETE, {"id": 1}, headers=ANALYST), "FORBIDDEN")
+    assert_error(gql(DELETE, {"id": 999_999_999}), "NOT_FOUND")
+
+
+@pytest.mark.skipif(not orders_disponible(), reason="service Commandes non lancé")
+def test_delete_product_jamais_commande(created):
+    pid = ok(gql(CREATE, {"input": livre_input()}))["createProduct"]["product_id"]
+    created.append(pid)
+    assert ok(gql(DELETE, {"id": pid}))["deleteProduct"] is True
+    assert ok(gql("query($id: Int!) { product(product_id: $id) { name } }", {"id": pid}, ANALYST))["product"] is None
+
+
+@pytest.mark.skipif(not orders_disponible(), reason="service Commandes non lancé")
+def test_delete_product_deja_commande_refuse():
+    """Le seed crée des commandes sur les produits du catalogue : on en cherche un déjà commandé."""
+    admin = token("admin")
+    base = URL.rsplit("/catalog", 1)[0]
+    ordered = next((pid for pid in range(1, 51)
+                    if httpx.get(f"{base}/orders/products/{pid}/ordered", headers=admin, timeout=5).json()["ordered"]), None)
+    assert ordered is not None, "aucun produit commandé parmi les 50 premiers : seed sans commandes ?"
+    assert_error(gql(DELETE, {"id": ordered}), "CONFLICT")
+    assert ok(gql("query($id: Int!) { product(product_id: $id) { product_id } }", {"id": ordered}, ANALYST))["product"]
+
+
 def test_image_du_produit():
     p = ok(gql("{ product(product_id: 1) { name image_url } }"))["product"]
     assert p["image_url"] == "/v1/catalog/images/1.svg"

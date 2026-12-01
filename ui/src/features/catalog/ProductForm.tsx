@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ApiError } from '../../api/http';
 import { Badge, Button, Notice, fieldClass } from '../../ui/ui';
 import { useWarehouseNames } from '../stock/api';
-import { toForm, useProduct, useSaveProduct, useSetStatus, type InitialStock } from './api';
+import { toForm, useDeleteProduct, useProduct, useSaveProduct, useSetStatus, type InitialStock } from './api';
 import { ATTRIBUTE_FIELDS, CATEGORIES, CATEGORY_LABELS, type Category, type FieldDef } from './categories';
 import { emptyAttributes, parseProductForm, type FormValues } from './schema';
 import { Section, StockByWarehouse } from './parts';
@@ -12,7 +12,8 @@ const NEW: FormValues = { name: '', category: 'Album', price: '', description: '
 /** Ce que le formulaire signale à la page quand il se ferme sur un succès (affiché en toast). */
 export type FormOutcome =
   | { kind: 'created' | 'updated'; name: string }
-  | { kind: 'archived' | 'reactivated'; name: string; productId: number };
+  | { kind: 'archived' | 'reactivated'; name: string; productId: number }
+  | { kind: 'deleted'; name: string };
 
 type Props = { productId: number | null; onClose: () => void; onDone: (outcome: FormOutcome) => void };
 
@@ -23,6 +24,9 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
   const existing = useProduct(productId);
   const save = useSaveProduct();
   const setStatus = useSetStatus();
+  const del = useDeleteProduct();
+  // Suppression en deux clics : le premier demande confirmation.
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [values, setValues] = useState<FormValues | null>(creating ? NEW : null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -95,9 +99,22 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
     );
   }
 
+  function onDelete() {
+    if (creating || !existing.data) return;
+    if (!confirmDelete) return setConfirmDelete(true);
+    const name = existing.data.name;
+    del.mutate(productId, {
+      onSuccess: () => {
+        onDone({ kind: 'deleted', name });
+        close();
+      },
+      onSettled: () => setConfirmDelete(false),
+    });
+  }
+
   const archived = existing.data?.status === 'inactive';
   const title = creating ? 'Nouveau produit' : 'Fiche produit';
-  const busy = save.isPending || setStatus.isPending;
+  const busy = save.isPending || setStatus.isPending || del.isPending;
   const error = save.error ?? setStatus.error;
 
   return (
@@ -194,15 +211,21 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
             </>
           )}
           {error && <Notice tone="bad">{errorMessage(error)}</Notice>}
+          {del.error && <Notice tone={del.error instanceof ApiError && del.error.code === 'CONFLICT' ? 'warn' : 'bad'}>{deleteMessage(del.error)}</Notice>}
         </div>
 
         {/* Actions toujours visibles, même quand le formulaire défile. */}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-6 py-4">
           <div>
             {!creating && existing.data && (
-              <Button variant={archived ? 'secondary' : 'danger'} disabled={busy} onClick={toggleArchive}>
-                {archived ? 'Réactiver' : 'Archiver'}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant={archived ? 'secondary' : 'danger'} disabled={busy} onClick={toggleArchive}>
+                  {archived ? 'Réactiver' : 'Archiver'}
+                </Button>
+                <Button variant="danger" disabled={busy} onClick={onDelete} onBlur={() => setConfirmDelete(false)}>
+                  {del.isPending ? 'Suppression…' : confirmDelete ? 'Confirmer la suppression' : 'Supprimer'}
+                </Button>
+              </div>
             )}
           </div>
           <div className="flex gap-2">
@@ -215,6 +238,14 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
       </form>
     </dialog>
   );
+}
+
+/** Refus de deleteProduct : déjà commandé (archiver), ou service Commandes / Stock injoignable. */
+function deleteMessage(error: Error): string {
+  if (!(error instanceof ApiError)) return error.message;
+  if (error.code === 'CONFLICT') return error.message; // « déjà commandé : archivez-le » ou réservation en cours
+  if (error.code === 'UPSTREAM_ERROR') return "Service Commandes ou Stock injoignable : rien n'a été supprimé. Réessayez.";
+  return error.message;
 }
 
 function errorMessage(error: Error): string {

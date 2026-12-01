@@ -33,7 +33,7 @@ La clé `warehouse_id` garantit l'ordre des événements d'un même entrepôt (m
 |---|---|
 | `delta` | Variation (négative pour une réservation, positive pour une libération ou une création) |
 | `quantity` | Quantité disponible après la modification, pour ce produit dans cet entrepôt |
-| `reason` | `initial` (création du stock), `reserve`, `release`, `adjustment` |
+| `reason` | `initial` (création du stock), `reserve`, `release`, `adjustment`, `removal` (stock supprimé avec le produit : `quantity` = 0, `delta` = −ancienne quantité) |
 | `order_id` | Commande concernée ; `null` pour `initial` |
 | `warehouse_used_units`, `warehouse_capacity_units` | Remplissage de l'entrepôt après la modification : taux = used / capacity, alerte au-dessus de 0,90, sans état côté consommateur |
 

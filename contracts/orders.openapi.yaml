@@ -127,6 +127,35 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /orders/products/{product_id}/ordered:
+    get:
+      tags: [Orders]
+      summary: Savoir si un produit a déjà été commandé (usage interne)
+      description: |
+        Appelé par le service Catalogue avec son compte technique avant deleteProduct :
+        un produit déjà commandé ne se supprime pas, il s'archive. Toute ligne de commande compte,
+        quel que soit le statut de la commande. Rôles : service_account, admin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Réponse
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product_id, ordered]
+                properties:
+                  product_id: { type: integer, example: 12 }
+                  ordered: { type: boolean, example: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /orders/{order_id}/status:
     patch:
       tags: [Orders]

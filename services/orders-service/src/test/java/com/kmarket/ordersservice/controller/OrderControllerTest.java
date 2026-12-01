@@ -71,8 +71,8 @@ class OrderControllerTest {
         OrderResponse order = new OrderResponse(1, 42, "paid", 4990,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"),
                 OffsetDateTime.parse("2024-01-01T10:05:00Z"));
-        // No customer_id requested -> the controller defaults it to the caller's own id (42).
-        when(orderService.listOrders(isNull(), eq(42), eq(50), eq(0)))
+        // No customer_id requested by a back-office role -> all orders (no customer filter).
+        when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(order), 1));
 
         mockMvc.perform(get("/orders"))
@@ -83,7 +83,7 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.items[0].status").value("paid"))
                 .andExpect(jsonPath("$.items[0].total_cents").value(4990));
 
-        verify(orderService).listOrders(null, 42, 50, 0);
+        verify(orderService).listOrders(null, null, 50, 0);
     }
 
     @Test
@@ -116,32 +116,26 @@ class OrderControllerTest {
 
     @Test
     @WithMockUser(username = "42", roles = "catalog_manager")
-    void listOrders_nonBackOfficeRole_listsOwnOrders() throws Exception {
-        // New logic: GET /orders is open to any authenticated caller; a non-privileged role
-        // is scoped to its own id (defaulted from the JWT subject), so catalog_manager -> 200
-        // and only ever sees customer 42's orders.
-        when(orderService.listOrders(isNull(), eq(42), eq(50), eq(0)))
-                .thenReturn(new OrderListResponse(List.of(), 0));
-
+    void listOrders_catalogManager_isForbidden() throws Exception {
+        // Rights matrix: catalog_manager has no access to orders.
         mockMvc.perform(get("/orders"))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        verify(orderService).listOrders(null, 42, 50, 0);
+        verifyNoInteractions(orderService);
     }
 
     @Test
     @WithMockUser(username = "7", roles = "service_account")
-    void listOrders_privileged_withoutFilter_defaultsToOwnId() throws Exception {
-        // New logic: with no customer_id, the controller defaults it to the caller's own
-        // subject id (7) before the ownership check; privileged roles pass assertCanRead for
-        // any id. To list ALL customers a privileged caller must pass customer_id explicitly.
-        when(orderService.listOrders(isNull(), eq(7), eq(50), eq(0)))
+    void listOrders_privileged_withoutFilter_listsAllOrders() throws Exception {
+        // A privileged caller without customer_id lists every customer's orders.
+        when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
         mockMvc.perform(get("/orders"))
                 .andExpect(status().isOk());
 
-        verify(orderService).listOrders(null, 7, 50, 0);
+        verify(orderService).listOrders(null, null, 50, 0);
     }
 
     @Test
@@ -157,9 +151,8 @@ class OrderControllerTest {
         verify(orderService).listOrders(null, 999, 50, 0);
     }
 
-    // GET /orders role matrix (new logic): any authenticated role may list; non-privileged
-    // callers are scoped to their own id, privileged roles may use any customer_id. No role
-    // is rejected at the authorization layer (only missing/invalid JWT → 401).
+    // GET /orders role matrix: admin, analyst, logistics, service_account list all orders;
+    // customer lists only their own (another customer's id -> 404); catalog_manager -> 403.
 
     @Test
     @WithMockUser(username = "42", roles = "customer")
@@ -174,27 +167,37 @@ class OrderControllerTest {
     }
 
     @Test
+    @WithMockUser(username = "42", roles = "customer")
+    void listOrders_customerRole_otherCustomer_returnsNotFound() throws Exception {
+        // A customer cannot list another customer's orders, nor learn that they exist.
+        mockMvc.perform(get("/orders").param("customer_id", "7"))
+                .andExpect(status().isNotFound());
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
     @WithMockUser(username = "1", roles = "admin")
     void listOrders_adminRole_isAllowed() throws Exception {
-        when(orderService.listOrders(isNull(), eq(1), eq(50), eq(0)))
+        when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
         mockMvc.perform(get("/orders"))
                 .andExpect(status().isOk());
 
-        verify(orderService).listOrders(null, 1, 50, 0);
+        verify(orderService).listOrders(null, null, 50, 0);
     }
 
     @Test
     @WithMockUser(username = "3", roles = "logistics")
     void listOrders_logisticsRole_isAllowed() throws Exception {
-        when(orderService.listOrders(isNull(), eq(3), eq(50), eq(0)))
+        when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
         mockMvc.perform(get("/orders"))
                 .andExpect(status().isOk());
 
-        verify(orderService).listOrders(null, 3, 50, 0);
+        verify(orderService).listOrders(null, null, 50, 0);
     }
 
     // ---------------------------------------------------------------------
@@ -583,5 +586,41 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.status").value("preparing"));
 
         verify(orderService).updateStatus(7, "preparing");
+    }
+
+    // ---------------------------------------------------------------------
+    // GET /orders/products/{product_id}/ordered (internal, before deleteProduct)
+    // ---------------------------------------------------------------------
+
+    @Test
+    @WithMockUser(username = "9", roles = "service_account")
+    void productOrdered_serviceAccount_returnsFlag() throws Exception {
+        when(orderService.isProductOrdered(12)).thenReturn(true);
+
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.product_id").value(12))
+                .andExpect(jsonPath("$.ordered").value(true));
+
+        verify(orderService).isProductOrdered(12);
+    }
+
+    @Test
+    @WithMockUser(username = "42", roles = "customer")
+    void productOrdered_customer_isForbidden() throws Exception {
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    @WithMockUser(username = "2", roles = "catalog_manager")
+    void productOrdered_catalogManager_isForbidden() throws Exception {
+        // catalog_manager goes through catalog-service (deleteProduct), never calls orders directly.
+        mockMvc.perform(get("/orders/products/12/ordered"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(orderService);
     }
 }

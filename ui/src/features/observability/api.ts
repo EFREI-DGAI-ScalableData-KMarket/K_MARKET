@@ -27,25 +27,27 @@ async function byJob(promql: string): Promise<Map<string, number | null>> {
   );
 }
 
-// Les services exposent http_requests_total / http_request_duration_seconds ; la gateway (Traefik) ses propres
-// métriques d'entrypoint, renommées ici en job="gateway" pour tenir sur la même ligne du tableau.
+// Services (Python et Java) : règles d'enregistrement de alerts.yml, les mêmes que les alertes et Grafana
+//   job_status:http_requests:rate1m (req/s par job et classe de statut), job:http_request_duration_seconds:p95_1m.
+// Gateway (Traefik) : ses métriques d'entrypoint, renommées ici en job="gateway" pour tenir sur la même ligne du tableau.
 const GW = (expr: string) => `label_replace(${expr}, "job", "gateway", "", "")`;
 /**
  * Part des réponses d'une classe de statut ("5xx", "4xx"). Tant qu'un service n'a jamais renvoyé ce statut,
  * la série n'existe pas : le `or … * 0` donne alors 0 % au lieu d'un résultat vide.
  */
+const RATE = 'job_status:http_requests:rate1m';
 const share = (cls: '5xx' | '4xx', traefikCode: string) =>
-  `(sum by (job) (rate(http_requests_total{status="${cls}"}[1m])) or sum by (job) (rate(http_requests_total[1m])) * 0)` +
-  ` / sum by (job) (rate(http_requests_total[1m]))` +
+  `(sum by (job) (${RATE}{status="${cls}"}) or sum by (job) (${RATE}) * 0)` +
+  ` / sum by (job) (${RATE})` +
   ` or ${GW(`(sum(rate(traefik_entrypoint_requests_total{entrypoint="web",code=~"${traefikCode}"}[1m])) or sum(rate(traefik_entrypoint_requests_total{entrypoint="web"}[1m])) * 0) / sum(rate(traefik_entrypoint_requests_total{entrypoint="web"}[1m]))`)}`;
 
 const QUERIES = {
   up: 'up',
-  rps: `sum by (job) (rate(http_requests_total[1m])) or ${GW('sum(rate(traefik_entrypoint_requests_total{entrypoint="web"}[1m]))')}`,
+  rps: `sum by (job) (${RATE}) or ${GW('sum(rate(traefik_entrypoint_requests_total{entrypoint="web"}[1m]))')}`,
   errorRate: share('5xx', '5..'),
   clientErrorRate: share('4xx', '4..'),
   p95:
-    `histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket[1m])))` +
+    `job:http_request_duration_seconds:p95_1m` +
     ` or ${GW('histogram_quantile(0.95, sum by (le) (rate(traefik_entrypoint_request_duration_seconds_bucket{entrypoint="web"}[1m])))')}`,
   // Relais outbox : pas de trafic HTTP, on suit sa file d'attente (alerte OutboxBacklog au-delà de 100).
   outbox: 'max by (job) (outbox_pending_events)',
@@ -66,9 +68,21 @@ export type Health = {
   kafkaBrokers: Map<string, number | null>;
   kafkaRate: Map<string, number | null>;
   kafkaLag: Map<string, number | null>;
+  circuits: Circuit[];
   alerts: PromAlert[];
   at: Date;
 };
+
+/** Circuit breaker Resilience4j (orders-service → catalog, stock, payment) et son état courant. */
+export type Circuit = { job: string; name: string; state: string };
+
+/** État courant de chaque circuit : la jauge vaut 1 pour l'état en cours, 0 pour les autres. */
+async function circuits(): Promise<Circuit[]> {
+  const res = await http<Vector>(`/v1/metrics/query?query=${encodeURIComponent('resilience4j_circuitbreaker_state == 1')}`);
+  return res.data.result
+    .map((r) => ({ job: r.metric.job ?? '', name: r.metric.name ?? '', state: r.metric.state ?? '' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Santé des services, rafraîchie toutes les 5 s (l'intervalle de collecte de Prometheus). */
 export function useHealth() {
@@ -76,7 +90,7 @@ export function useHealth() {
     queryKey: ['observability', 'health'],
     refetchInterval: 5_000,
     queryFn: async (): Promise<Health> => {
-      const [up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag, alerts] = await Promise.all([
+      const [up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag, circuitStates, alerts] = await Promise.all([
         byJob(QUERIES.up),
         byJob(QUERIES.rps),
         byJob(QUERIES.errorRate),
@@ -86,9 +100,13 @@ export function useHealth() {
         byJob(QUERIES.kafkaBrokers),
         byJob(QUERIES.kafkaRate),
         byJob(QUERIES.kafkaLag),
+        circuits(),
         http<AlertsResponse>('/v1/metrics/alerts').then((r) => r.data.alerts),
       ]);
-      return { up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag, alerts, at: new Date() };
+      return {
+        up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag,
+        circuits: circuitStates, alerts, at: new Date(),
+      };
     },
   });
 }
@@ -105,5 +123,5 @@ export function useFiringAlerts() {
   });
 }
 
-/** Clé stable d'une alerte : nom + composant. */
-export const alertKey = (a: PromAlert) => `${a.labels.alertname}|${a.labels.job ?? ''}`;
+/** Clé stable d'une alerte : nom + composant (+ circuit pour CircuitOpen, une alerte par circuit). */
+export const alertKey = (a: PromAlert) => `${a.labels.alertname}|${a.labels.job ?? ''}|${a.labels.name ?? ''}`;

@@ -162,6 +162,26 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Stock]
+      summary: Supprimer le stock d'un produit dans tous les entrepôts
+      description: |
+        Appelé par le service Catalogue (deleteProduct), après avoir vérifié auprès du service Commandes
+        que le produit n'a jamais été commandé. Idempotent : sans stock, 204 aussi.
+        Un événement stock_changed (reason « removal ») par entrepôt touché.
+        Rôles : service_account, admin.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: Stock supprimé (ou déjà absent)
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Réservation en cours pour ce produit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /stock/{product_id}/warehouses/{warehouse_id}:
     get:
