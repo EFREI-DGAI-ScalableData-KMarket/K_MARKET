@@ -75,6 +75,8 @@ Après une modification dans `db/`, lancer `make reset`.
 | `make mc-up FILE=data.csv DEST=raw/` | Envoie un fichier de l'hôte vers le lake |
 | `make share-minio` | Partage MinIO sur Internet via un tunnel SSH (affiche l'URL ; garder le terminal ouvert) |
 
+Pour faire tourner son propre Data Lake (MinIO + Spark) et remplir les zones : [docs/lake-en-local.md](docs/lake-en-local.md).
+
 Pour qu'une coéquipière lance sa propre stack et compare son Data Lake avec le mien :
 voir [docs/connexion-minio-distant.md](docs/connexion-minio-distant.md).
 

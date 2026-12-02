@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark raw-to-staging
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -181,6 +181,10 @@ realtime:        ## Lance le job Spark temps réel (Kafka -> schéma analytics)
 raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock, expéditions), dans un 2e terminal
 	$(SPARK_SUBMIT_LAKE) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
 		/opt/spark-apps/streaming/raw_ingest.py
+
+raw-to-staging:  ## Batch raw -> staging (contrôles, quarantaine) : data-pipeline/batch/raw_to_staging.py
+	$(SPARK_SUBMIT_LAKE) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
+		/opt/spark/jobs/batch/raw_to_staging.py
 
 test-spark:      ## Teste raw_ingest.py en local dans spark-master (sans Kafka ni MinIO)
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py

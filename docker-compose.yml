@@ -185,7 +185,8 @@ services:
       # stock et passage à "paid" (ou release + "payment_failed" si refus).
       PAYMENT_BASE_URL: http://payment-service:8003/v1
       BATCH_EXPORT_ENABLED: "true"
-      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      # Chaque nuit à 2 h (UTC). Pour tester sans attendre : BATCH_EXPORT_CRON="0 */5 * * * *" dans .env.
+      BATCH_EXPORT_CRON: ${BATCH_EXPORT_CRON:-0 0 2 * * *}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
       MINIO_ENDPOINT: http://minio:9000
