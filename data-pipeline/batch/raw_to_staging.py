@@ -21,7 +21,7 @@ import os
 import logging
 from datetime import datetime, timezone
 
-from pyspark.sql import SparkSession, functions as F
+from pyspark.sql import SparkSession, Window, functions as F
 from pyspark.sql.types import StringType
 from delta import configure_spark_with_delta_pip
 
@@ -243,7 +243,7 @@ def process_dataset(spark, df, dataset, source, run_id, validator, transform=Non
 
     if "_run_id" in valid.columns:
         window = F.row_number().over(
-            F.Window.partitionBy(*keys).orderBy(F.col("_run_id").desc())
+            Window.partitionBy(*keys).orderBy(F.col("_run_id").desc())
         )
         clean = valid.withColumn("_row_num", window).filter(F.col("_row_num") == 1).drop("_row_num")
     else:

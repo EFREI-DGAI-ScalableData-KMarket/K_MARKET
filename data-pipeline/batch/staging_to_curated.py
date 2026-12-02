@@ -21,7 +21,7 @@ import os
 import logging
 from datetime import datetime, timezone
 
-from pyspark.sql import SparkSession, functions as F
+from pyspark.sql import SparkSession, Window, functions as F
 from delta import configure_spark_with_delta_pip, DeltaTable
 
 logging.basicConfig(level=logging.INFO)
@@ -101,7 +101,7 @@ def process_orders(spark, orders_df):
 
     # Deduplicate by order_id (keep latest by updated_at)
     window = F.row_number().over(
-        F.Window.partitionBy("order_id").orderBy(F.col("updated_at").desc())
+        Window.partitionBy("order_id").orderBy(F.col("updated_at").desc())
     )
     curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
 
@@ -141,7 +141,7 @@ def process_order_items(spark, items_df, orders_df):
 
     # Deduplicate by order_item_id
     window = F.row_number().over(
-        F.Window.partitionBy("order_item_id").orderBy(F.col("order_created_at").desc())
+        Window.partitionBy("order_item_id").orderBy(F.col("order_created_at").desc())
     )
     curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
 
@@ -175,7 +175,7 @@ def process_customers(spark, customers_df):
 
     # Deduplicate by customer_id
     window = F.row_number().over(
-        F.Window.partitionBy("customer_id").orderBy(F.col("created_at").desc())
+        Window.partitionBy("customer_id").orderBy(F.col("created_at").desc())
     )
     curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
 
@@ -213,7 +213,7 @@ def process_products(spark, products_df):
 
     # Deduplicate by product_id (keep latest by indexed_at)
     window = F.row_number().over(
-        F.Window.partitionBy("product_id").orderBy(F.col("indexed_at").desc())
+        Window.partitionBy("product_id").orderBy(F.col("indexed_at").desc())
     )
     curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
 

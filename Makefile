@@ -185,6 +185,7 @@ test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI, logisti
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_consumption_kpis.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_logistics_pipeline.py
+	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark/jobs/tests/test_pipeline_end_to_end.py
 
 migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc (résultats de Spark), rejouable
 	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
