@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -17,6 +17,14 @@ SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \
 	--conf spark.jars.ivy=/tmp/.ivy2 \
 	--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
+# Jobs qui lisent ou écrivent MinIO (s3a) : hadoop-aws de la version du Hadoop livré avec Spark 3.5 (3.3.4 ;
+# vérifier : docker compose exec spark-master ls /opt/spark/jars | grep hadoop-client).
+SPARK_SUBMIT_LAKE = docker compose exec spark-master /opt/spark/bin/spark-submit \
+	--master spark://spark-master:7077 \
+	--conf spark.jars.ivy=/tmp/.ivy2 \
+	--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9,org.apache.hadoop:hadoop-aws:3.3.4
+# Plusieurs jobs partagent le worker (4 cœurs, 2 Go) : chacun plafonne ses cœurs et sa mémoire, sinon le
+# premier lancé prend tout et les suivants restent en attente (WAITING dans http://localhost:8081).
 PYTHON ?= python3
 
 up: .env         ## Démarre les bases + seed (rien d'autre)
@@ -167,8 +175,15 @@ kafka-tail:      ## Événements Kafka en direct (make kafka-tail TOPIC=inventor
 
 traffic: .env
 	@set -a && . ./.env && set +a && $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
-realtime:        ## Lance le job Spark temps réel (lecture Kafka ; console pour l'instant)
-	$(SPARK_SUBMIT) /opt/spark-apps/streaming/realtime.py
+realtime:        ## Lance le job Spark temps réel (Kafka -> schéma analytics)
+	$(SPARK_SUBMIT) --conf spark.cores.max=2 /opt/spark-apps/streaming/realtime.py
+
+raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock, expéditions), dans un 2e terminal
+	$(SPARK_SUBMIT_LAKE) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
+		/opt/spark-apps/streaming/raw_ingest.py
+
+test-spark:      ## Teste raw_ingest.py en local dans spark-master (sans Kafka ni MinIO)
+	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py
 
 migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc (résultats de Spark), rejouable
 	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done

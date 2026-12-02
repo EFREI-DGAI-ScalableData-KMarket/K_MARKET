@@ -8,9 +8,35 @@ Proposition à valider par Emmy (propriétaire des jobs du lake). Les noms des z
 
 | Donnée | Source | Entrée dans le lake |
 |---|---|---|
-| Mouvements de stock | Kafka `inventory.stock-changed`, événements `stock_changed` (`product_id`, `warehouse_id`, `quantity` = quantité après le mouvement, `reason`, `occurred_at`, `event_id`). Le stock de départ de **chaque produit dans chaque entrepôt** est publié par le seed (`reason` = `initial`), comme stock-service le fait à la création d'un produit. Ignorer les événements `warehouse_snapshot` (total par entrepôt, pour le job temps réel) | Streaming vers `raw` (Hosniath) |
-| Expéditions | Kafka `inventory.shipment-status-changed` (`shipment_id`, `order_id`, `warehouse_id`, `status`, `previous_status`, `occurred_at`, `event_id`). Le seed publie le statut courant de chacune de ses expéditions, daté de sa dernière étape | Streaming vers `raw` (Hosniath) |
+| Mouvements de stock | Kafka `inventory.stock-changed`, événements `stock_changed` (`product_id`, `warehouse_id`, `quantity` = quantité après le mouvement, `reason`, `occurred_at`, `event_id`). Le stock de départ de **chaque produit dans chaque entrepôt** est publié par le seed (`reason` = `initial`), comme stock-service le fait à la création d'un produit. Ignorer les événements `warehouse_snapshot` (total par entrepôt, pour le job temps réel) | `raw/kafka/` (`make raw-ingest`) |
+| Expéditions | Kafka `inventory.shipment-status-changed` (`shipment_id`, `order_id`, `warehouse_id`, `status`, `previous_status`, `occurred_at`, `event_id`). Le seed publie le statut courant de chacune de ses expéditions, daté de sa dernière étape | `raw/kafka/` (`make raw-ingest`) |
 | Entrepôts (nom, capacité) | Table `inventory.warehouses` (4 lignes) | Export batch vers `raw` (comme les commandes), avec un rôle PostgreSQL en lecture seule |
+
+## Zone raw : les événements Kafka (`spark/streaming/raw_ingest.py`)
+
+Le job copie les deux topics tels quels, un lot par minute, en JSON (une ligne par événement) :
+
+```
+raw/kafka/topic=inventory.stock-changed/event_date=2026-12-02/part-….json
+raw/kafka/topic=inventory.shipment-status-changed/event_date=2026-12-02/part-….json
+raw/kafka/_spark_metadata/          ← fichiers validés de chaque lot (exactement une fois)
+```
+
+| Colonne | Contenu |
+|---|---|
+| `payload` | Le message Kafka, texte JSON non modifié : à parser en staging avec le contrat `contracts/kafka-events-inventory.md` |
+| `event_key` | Clé Kafka (`warehouse_id`) |
+| `partition`, `offset` | Position dans Kafka (unique par topic : utile pour tracer un doublon) |
+| `kafka_timestamp` | Arrivée dans Kafka |
+| `ingested_at` | Écriture dans le lake |
+| `topic`, `event_date` | Colonnes de partition (dossiers) ; `event_date` = jour d'arrivée dans Kafka, à Paris |
+
+**Lire le dossier, jamais un motif** : `spark.read.json("s3a://kmarket-lake/raw/kafka")`, puis filtrer
+sur `topic` (et `event_date` pour un rechargement incrémental). Un motif (`…/topic=*/event_date=*/*.json`)
+contourne `_spark_metadata` et peut lire les fichiers d'un lot interrompu, donc des doublons.
+
+Raw garde tout : les doublons d'`event_id` (livraison « au moins une fois ») et les événements
+`warehouse_snapshot` s'enlèvent en staging.
 
 ## 1. `consumption/warehouse_fill` : état courant
 

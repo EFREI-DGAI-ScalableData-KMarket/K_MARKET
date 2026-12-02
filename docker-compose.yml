@@ -488,6 +488,11 @@ services:
       STOCK_URL: http://stock-service:8002/v1
       AUTH_URL: http://auth-service:8005/v1
       STREAM_CONSUMER_API_KEY: ${STREAM_CONSUMER_API_KEY:?voir .env}
+      # Jobs du data lake (raw_ingest.py, raw_to_staging.py) : accès à MinIO en s3a.
+      # MinIO n'a qu'un compte (root) pour l'instant ; un compte par job serait mieux.
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
     depends_on:
       - postgres
     ports:
@@ -510,7 +515,8 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       SPARK_WORKER_MEMORY: ${SPARK_WORKER_MEMORY:-2G}
-      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-2}
+      # 4 cœurs déclarés (pas forcément physiques) : temps réel (2) + ingestion raw (1) + un batch (1).
+      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-4}
     depends_on:
       - spark-master
     volumes:
