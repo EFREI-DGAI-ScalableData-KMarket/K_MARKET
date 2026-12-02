@@ -182,6 +182,13 @@ make lake-export-orders    # Trigger orders export
 make lake-export-catalog   # Export catalog products
 ```
 
+## Logistics (Logistique tab)
+
+`batch/logistics_pipeline.py` (`make lake-logistics`, part of `make lake-run` and of the scheduler) builds the
+warehouse fill and the shipment breakdown from `raw/kafka` (streaming ingestion, `make raw-ingest`) and
+`raw/inventory/warehouses` (export by stock-service), through staging, curated and consumption.
+Tables and columns: `docs/lake-logistics-tables.md`. Test: `make test-spark`.
+
 ## Data Quality
 
 ### Validation Rules

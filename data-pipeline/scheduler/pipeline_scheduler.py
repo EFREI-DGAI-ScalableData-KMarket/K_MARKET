@@ -58,6 +58,7 @@ PIPELINE_STAGES = [
     ("raw_to_staging", "raw_to_staging.py"),
     ("staging_to_curated", "staging_to_curated.py"),
     ("curated_to_consumption", "curated_to_consumption.py"),
+    ("logistics", "logistics_pipeline.py"),       # raw/kafka + entrepôts -> remplissage et expéditions
     ("data_catalog", "data_catalog.py"),          # date de mise à jour de chaque jeu dans le catalogue
 ]
 

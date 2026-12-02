@@ -2,7 +2,14 @@
 
 `GET /v1/dashboard/logistics` (contrat : `contracts/dashboard.openapi.yaml`) lit **trois tables Delta** dans `s3://kmarket-lake/consumption/`. Le service ne calcule rien : il lit, met en forme et sert l'onglet Logistique. Si une colonne change ici, elle change aussi dans `services/dashboard-service/app/repositories/lake.py`.
 
-Proposition à valider par Emmy (propriétaire des jobs du lake). Les noms des zones en amont (`staging`, `curated`) sont indicatifs ; seules les tables `consumption` ci-dessous sont un contrat.
+Tables écrites par `data-pipeline/batch/logistics_pipeline.py` (`make lake-logistics`, aussi lancé par `make lake-run` et par le scheduler), testé par `data-pipeline/tests/test_logistics_pipeline.py` (`make test-spark`). Les tables `consumption` ci-dessous sont le contrat avec dashboard-service.
+
+| Zone | Tables (Delta) |
+|---|---|
+| raw | `raw/kafka/` (streaming), `raw/inventory/warehouses/` (export de stock-service) |
+| staging | `staging/inventory/warehouses`, `stock_events`, `shipment_events` ; refus dans `staging/quarantine/<jeu>/run_id=…` ; rapport `staging/_quality_reports/run_id=…_logistics` |
+| curated | `curated/inventory/warehouses`, `stock_movements` (chaque mouvement et les unités qu'il ajoute ou retire), `shipments` (statut courant) |
+| consumption | `warehouse_fill`, `warehouse_fill_hourly`, `shipments_by_status` |
 
 ## D'où viennent les données
 
@@ -10,7 +17,7 @@ Proposition à valider par Emmy (propriétaire des jobs du lake). Les noms des z
 |---|---|---|
 | Mouvements de stock | Kafka `inventory.stock-changed`, événements `stock_changed` (`product_id`, `warehouse_id`, `quantity` = quantité après le mouvement, `reason`, `occurred_at`, `event_id`). Le stock de départ de **chaque produit dans chaque entrepôt** est publié par le seed (`reason` = `initial`), comme stock-service le fait à la création d'un produit. Ignorer les événements `warehouse_snapshot` (total par entrepôt, pour le job temps réel) | `raw/kafka/` (`make raw-ingest`) |
 | Expéditions | Kafka `inventory.shipment-status-changed` (`shipment_id`, `order_id`, `warehouse_id`, `status`, `previous_status`, `occurred_at`, `event_id`). Le seed publie le statut courant de chacune de ses expéditions, daté de sa dernière étape | `raw/kafka/` (`make raw-ingest`) |
-| Entrepôts (nom, capacité) | Table `inventory.warehouses` (4 lignes) | Export batch vers `raw` (comme les commandes), avec un rôle PostgreSQL en lecture seule |
+| Entrepôts (nom, capacité) | Table `inventory.warehouses` | `raw/inventory/warehouses/snapshot_date=…/run_….jsonl`, exporté par stock-service au démarrage puis toutes les 10 min (`make lake-export-warehouses` pour le faire tout de suite) ; le pipeline lit le dernier export |
 
 ## Zone raw : les événements Kafka (`spark/streaming/raw_ingest.py`)
 
@@ -40,7 +47,7 @@ Raw garde tout : les doublons d'`event_id` (livraison « au moins une fois ») e
 
 ## 1. `consumption/warehouse_fill` : état courant
 
-Une ligne par entrepôt. Réécrite à chaque calcul (`MERGE` sur `warehouse_id`) : chaque calcul crée une version Delta, ce qui sert la démo du **time-travel** (« le remplissage avant le réapprovisionnement »).
+Une ligne par entrepôt. Recalculée en entier à chaque passage (`overwrite`) : chaque calcul crée une version Delta, ce qui sert la démo du **time-travel** (« le remplissage avant le réapprovisionnement »).
 
 | Colonne | Type | Calcul |
 |---|---|---|
@@ -57,7 +64,7 @@ Le taux est **calculé** dans le lake (stock ÷ capacité), pas recopié depuis 
 
 ## 2. `consumption/warehouse_fill_hourly` : historique
 
-Une ligne par entrepôt et par heure. Clé : (`day`, `hour`, `warehouse_id`). `MERGE` : un recalcul ne crée pas de doublon.
+Une ligne par entrepôt et par heure de Paris, de son premier mouvement à l'heure en cours (31 derniers jours). Clé : (`day`, `hour`, `warehouse_id`). Recalculée en entier (`overwrite`) : un rejeu ne crée pas de doublon. Une heure sans mouvement garde la valeur de l'heure précédente.
 
 | Colonne | Type | Calcul |
 |---|---|---|
@@ -66,6 +73,7 @@ Une ligne par entrepôt et par heure. Clé : (`day`, `hour`, `warehouse_id`). `M
 | `warehouse_id` | int | |
 | `fill_rate` | double | Taux à la fin de l'heure (dernière valeur connue dans l'heure) |
 | `used_units` | bigint | Idem |
+| `capacity_units` | int | Export des entrepôts |
 | `computed_at` | timestamp | Fin du calcul |
 
 L'API en lit les 24 dernières heures.
@@ -88,8 +96,9 @@ Un statut sans expédition peut être absent : l'API complète par 0.
 - Pas de vide : `warehouse_id`, `product_id`, `quantity`, `status`, `occurred_at`.
 - Valeurs normales : `quantity >= 0` ; `status` parmi les trois valeurs ; `warehouse_id` présent dans l'export des entrepôts ; `capacity_units > 0`.
 - Doublons : un seul événement par `event_id` (le relais outbox livre « au moins une fois »).
-- Lignes refusées : `staging/quarantine/<jeu>` avec le motif, comptées dans le rapport de qualité.
+- Lignes refusées : `staging/quarantine/<jeu>/run_id=…` avec le motif (`_reject_reason` : « quantité manquante ou négative », « entrepôt inconnu », « statut inconnu »…), comptées par motif dans le rapport de qualité.
+- Les événements `warehouse_snapshot` du topic stock servent au temps réel : ils sont laissés de côté, pas refusés.
 
 ## Fraîcheur
 
-Le sujet vise, pour logistics, une latence événement → écran p95 < 5 s, en précisant que ces cibles sont à adapter à la machine. Avec un calcul toutes les 30 à 60 s, la latence se mesure (`measured_at` → `computed_at`) et se justifie dans l'ADR. L'onglet affiche `data_as_of` pour que l'utilisateur sache de quand datent les chiffres.
+Le sujet vise, pour logistics, une latence événement → écran p95 < 5 s, en précisant que ces cibles sont à adapter à la machine. Ici le chemin est : raw-ingest (un lot par minute) puis le pipeline (toutes les 10 min par le scheduler, ou `make lake-logistics`). La latence se mesure (`measured_at` → `computed_at`) et se justifie dans l'ADR. L'onglet affiche `data_as_of` pour que l'utilisateur sache de quand datent les chiffres.

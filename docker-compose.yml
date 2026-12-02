@@ -93,6 +93,14 @@ services:
       OTEL_LOGS_EXPORTER: none
       OTEL_PYTHON_LOG_CORRELATION: "true"
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
+      # Export des entrepôts vers raw/inventory/warehouses (pipeline logistique du lake), au démarrage
+      # puis toutes les 10 min. Sans MinIO (make up), l'export échoue sans gêner le service.
+      BATCH_EXPORT_ENABLED: "true"
+      WAREHOUSES_EXPORT_INTERVAL_SECONDS: "600"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8002:8002"
     depends_on:

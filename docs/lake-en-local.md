@@ -46,19 +46,22 @@ make traffic                             # 3e terminal : du trafic pour avoir de
 make mc-ls                               # raw/kafka/topic=…/event_date=…/part-….json (au bout d'1 minute)
 ```
 
+**Entrepôts (nom, capacité)** — exportés par stock-service au démarrage puis toutes les 10 min ;
+tout de suite : `make lake-export-warehouses` (→ `raw/inventory/warehouses/…`).
+
 ## 4. raw → staging → curated → consumption (Delta)
 
 Le conteneur `lake-scheduler` (démarré par `make up-all`) lance le pipeline toutes les 10 minutes.
 Pour le lancer tout de suite :
 
 ```bash
-make lake-run        # raw → staging (contrôles, doublons, email remplacé, quarantaine) → curated → consumption → catalogue
+make lake-run        # raw → staging (contrôles, doublons, email remplacé, quarantaine) → curated → consumption → logistique → catalogue
 make lake-verify     # contenu des 4 zones
 make lake-history    # versions Delta et lecture d'une version passée (démo time travel)
 ```
 
 Chaque étape existe aussi seule : `make lake-raw-to-staging`, `lake-staging-to-curated`,
-`lake-curated-to-consumption`, `lake-catalog`. Le détail des zones et des règles : `data-pipeline/README.md`.
+`lake-curated-to-consumption`, `lake-logistics`, `lake-catalog`. Le détail des zones et des règles : `data-pipeline/README.md`.
 
 ## 5. Recommencer de zéro
 

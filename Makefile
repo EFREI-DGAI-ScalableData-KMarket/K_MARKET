@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -184,9 +184,10 @@ raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock,
 	$(SPARK_SUBMIT) --jars $(LAKE_JARS) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
 		/opt/spark-apps/streaming/raw_ingest.py
 
-test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI de consumption), dans spark-master
+test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI, logistique), dans spark-master
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_consumption_kpis.py
+	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_logistics_pipeline.py
 
 migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc (résultats de Spark), rejouable
 	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
@@ -224,6 +225,7 @@ lake-run: .env  ## Run complete Data Lake pipeline (Raw → Staging → Curated 
 	$(MAKE) lake-staging-to-curated || (echo "Staging → Curated FAILED"; exit 1)
 	@echo "Staging → Curated completed"
 	$(MAKE) lake-curated-to-consumption || (echo "Curated → Consumption FAILED"; exit 1)
+	$(MAKE) lake-logistics || (echo "Logistics FAILED"; exit 1)
 	$(MAKE) lake-catalog || (echo "Data catalog FAILED"; exit 1)
 	@echo "Data Lake pipeline completed successfully!"
 
@@ -233,6 +235,12 @@ lake-verify: .env  ## Verify Data Lake objects in MinIO
 	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/staging/ || echo "No staging data"
 	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/curated/ || echo "No curated data"
 	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/consumption/ || echo "No consumption data"
+
+lake-logistics: .env  ## Logistique : raw/kafka + entrepôts -> staging -> curated -> consumption (remplissage, expéditions)
+	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/logistics_pipeline.py
+
+lake-export-warehouses: .env  ## Exporte tout de suite les entrepôts vers raw (sinon au démarrage de stock-service, puis toutes les 10 min)
+	docker compose exec stock-service python -m app.batch.warehouses_raw_export
 
 lake-history: .env  ## Historique des versions Delta et lecture d'une version passée (démo time travel)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/show_delta_history.py
