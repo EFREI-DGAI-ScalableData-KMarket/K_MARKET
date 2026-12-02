@@ -90,7 +90,7 @@ class KpiDetail(BaseModel):
     hours: list[KpiHour]
 
 
-# --- GET /v1/dashboard/logistics (onglet Logistique, données du lake) ---
+# --- GET /v1/dashboard/logistics (onglet Logistique : état courant du flux, historique du lake) ---
 
 class LogisticsWarehouse(BaseModel):
     warehouse_id: int
@@ -117,6 +117,8 @@ class LogisticsShipments(BaseModel):
 
 class LogisticsSummary(BaseModel):
     status: Literal["ok", "no_data"]
+    fill_source: Literal["stream", "lake"] | None
+    live_as_of: datetime | None
     data_as_of: datetime | None
     near_full_threshold: float
     warehouses: list[LogisticsWarehouse]

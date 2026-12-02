@@ -3,7 +3,7 @@ import { getRoles } from '../../auth/auth';
 import { can } from '../../auth/permissions';
 import { formatRelative } from '../../lib/format';
 import { Badge, Notice } from '../../ui/ui';
-import { useLogistics, type LakeWarehouse, type LogisticsSummary, type ShipmentFilter, type ShipmentStatus } from './api';
+import { useLogistics, type Warehouse, type LogisticsSummary, type ShipmentFilter, type ShipmentStatus } from './api';
 import { donutSegments, historyOf, pct, SHIPMENT_ORDER, shipmentCounts, sparkline } from './fill';
 import { ShipmentsTable } from './ShipmentsTable';
 
@@ -23,7 +23,7 @@ export function LogisticsPage() {
         <Notice>Les entrepôts et les expéditions sont réservés aux rôles admin, logistics et analyst.</Notice>
       ) : (
         <>
-          <LakeSection filter={filter} onFilterChange={setFilter} />
+          <LogisticsSection filter={filter} onFilterChange={setFilter} />
           <ShipmentsTable filter={filter} onFilterChange={setFilter} />
         </>
       )}
@@ -33,8 +33,10 @@ export function LogisticsPage() {
 
 type FilterProps = { filter: ShipmentFilter; onFilterChange: (f: ShipmentFilter) => void };
 
-/** Remplissage et répartition des expéditions : calculés par Spark dans le data lake (zone consumption). */
-function LakeSection({ filter, onFilterChange }: FilterProps) {
+/**
+ * Remplissage (état courant du flux temps réel, courbes du data lake) et répartition des expéditions (data lake).
+ */
+function LogisticsSection({ filter, onFilterChange }: FilterProps) {
   const logistics = useLogistics();
   const data = logistics.data;
 
@@ -43,8 +45,8 @@ function LakeSection({ filter, onFilterChange }: FilterProps) {
   if (!data || data.status === 'no_data') {
     return (
       <Notice tone="neutral">
-        Pas encore de chiffres dans le data lake : le remplissage apparaîtra après le prochain passage du pipeline
-        logistique (toutes les 10 minutes).
+        Pas encore de remplissage d'entrepôt : ni le job temps réel (make status) ni le pipeline du lake (toutes les
+        10 minutes) n'ont encore écrit de chiffres.
       </Notice>
     );
   }
@@ -70,11 +72,12 @@ function Warehouses({ data }: { data: LogisticsSummary }) {
             : `${data.warehouses.length} entrepôts, aucun au-dessus de ${threshold}`}
         </span>
       </div>
-      {data.data_as_of && (
-        <span className="text-xs text-muted">
-          Calcul du data lake {formatRelative(data.data_as_of)} (Kafka → raw → curated → consumption)
-        </span>
-      )}
+      <span className="text-xs text-muted">
+        {data.fill_source === 'stream'
+          ? `Remplissage en direct (Kafka → Spark temps réel${data.live_as_of ? `, ${formatRelative(data.live_as_of)}` : ''})`
+          : 'Job temps réel arrêté : remplissage du dernier calcul du data lake'}
+        {data.data_as_of && ` ; courbes du data lake ${formatRelative(data.data_as_of)} (Kafka → raw → curated → consumption)`}
+      </span>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {data.warehouses.map((w) => (
           <WarehouseCard key={w.warehouse_id} warehouse={w} history={historyOf(data, w.warehouse_id)} threshold={data.near_full_threshold} />
@@ -87,7 +90,7 @@ function Warehouses({ data }: { data: LogisticsSummary }) {
 const CHART_W = 240;
 const CHART_H = 48;
 
-function WarehouseCard({ warehouse: w, history, threshold }: { warehouse: LakeWarehouse; history: number[]; threshold: number }) {
+function WarehouseCard({ warehouse: w, history, threshold }: { warehouse: Warehouse; history: number[]; threshold: number }) {
   const full = w.status === 'near_full';
   const width = `${Math.min(100, Math.max(0, w.fill_rate * 100))}%`;
   const points = sparkline(history, CHART_W, CHART_H);

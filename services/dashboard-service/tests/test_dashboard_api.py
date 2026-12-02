@@ -93,12 +93,14 @@ def test_detail_kpi_inconnu_400_et_roles():
 
 @pytest.mark.parametrize("role", ["admin", "analyst", "logistics"])
 def test_logistique_roles_et_forme(role):
-    """Onglet Logistique, lu dans le lake : ok si le pipeline est passé, no_data sinon (jamais 500)."""
+    """Onglet Logistique (état courant du flux, historique du lake) : no_data si ni l'un ni l'autre (jamais 500)."""
     r = httpx.get(LOGISTICS_URL, headers=token(role), timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] in ("ok", "no_data") and body["near_full_threshold"] == 0.9
-    assert set(body) == {"status", "data_as_of", "near_full_threshold", "warehouses", "history", "shipments"}
+    assert set(body) == {"status", "fill_source", "live_as_of", "data_as_of", "near_full_threshold",
+                         "warehouses", "history", "shipments"}
+    assert body["fill_source"] in (("stream", "lake") if body["status"] == "ok" else (None,))
     for w in body["warehouses"]:
         assert w["status"] == ("near_full" if w["fill_rate"] > 0.9 else "normal")
     for row in body["shipments"]:

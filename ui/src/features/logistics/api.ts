@@ -13,20 +13,27 @@ export type Shipment = {
   delivered_at: string | null;
 };
 
-/** GET /v1/dashboard/logistics (contrat dashboard.openapi.yaml, schéma LogisticsSummary) : calculé par Spark dans le lake. */
+/**
+ * GET /v1/dashboard/logistics (contrat dashboard.openapi.yaml, schéma LogisticsSummary) : état courant du job Spark
+ * temps réel, historique et expéditions calculés par Spark dans le lake.
+ */
 export type LogisticsSummary = {
-  /** no_data : lake injoignable ou pipeline logistique pas encore passé */
+  /** no_data : ni le flux temps réel ni le lake n'ont encore de remplissage */
   status: 'ok' | 'no_data';
-  /** Fin du dernier calcul dans le lake */
+  /** Source des cartes d'entrepôt : stream (temps réel) ou lake (flux arrêté) */
+  fill_source: 'stream' | 'lake' | null;
+  /** Dernière écriture du flux temps réel */
+  live_as_of: string | null;
+  /** Fin du dernier calcul dans le lake (courbes, expéditions) */
   data_as_of: string | null;
   near_full_threshold: number;
-  warehouses: LakeWarehouse[];
+  warehouses: Warehouse[];
   /** 24 dernières heures, par entrepôt puis par heure croissante */
   history: { warehouse_id: number; hour: string; fill_rate: number }[];
   shipments: ({ warehouse_id: number } & Record<ShipmentStatus, number>)[];
 };
 
-export type LakeWarehouse = {
+export type Warehouse = {
   warehouse_id: number;
   name: string;
   used_units: number;
@@ -42,7 +49,7 @@ export function useLogistics() {
   return useQuery({
     queryKey: ['logistics', 'summary'],
     queryFn: () => http<LogisticsSummary>('/v1/dashboard/logistics'),
-    refetchInterval: 30_000, // le pipeline du lake recalcule toutes les 10 min
+    refetchInterval: 10_000, // comme la vue d'ensemble : les cartes suivent le flux (le lake est en cache 30 s côté service)
   });
 }
 
