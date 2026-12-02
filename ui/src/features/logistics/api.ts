@@ -1,18 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http } from '../../api/http';
 
-/** Entrepôt et remplissage (schéma Warehouse du contrat Stock). */
-export type Warehouse = {
-  id: number;
-  name: string;
-  capacity_units: number;
-  used_units: number;
-  /** used_units / capacity_units, de 0 à 1 */
-  fill_rate: number;
-  /** near_full si fill_rate > 0,90 */
-  status: 'normal' | 'near_full';
-};
-
 export type ShipmentStatus = 'preparing' | 'shipped' | 'delivered';
 
 export type Shipment = {
@@ -25,23 +13,36 @@ export type Shipment = {
   delivered_at: string | null;
 };
 
-/**
- * Source du taux de remplissage.
- * PROVISOIRE : calcul du service Stock depuis PostgreSQL. Le sujet le veut calculé par Spark dans le Data Lake
- * (Kafka → raw → curated → consumption). Quand l'API du lake existera, avec le même format que Warehouse
- * (plus la date du calcul), il suffira de changer FILL_RATE_SOURCE.
- */
-export const FILL_RATE_SOURCE = {
-  url: '/v1/warehouses',
-  label: 'service Stock (PostgreSQL), en attendant le calcul Spark du Data Lake',
-  provisional: true,
+/** GET /v1/dashboard/logistics (contrat dashboard.openapi.yaml, schéma LogisticsSummary) : calculé par Spark dans le lake. */
+export type LogisticsSummary = {
+  /** no_data : lake injoignable ou pipeline logistique pas encore passé */
+  status: 'ok' | 'no_data';
+  /** Fin du dernier calcul dans le lake */
+  data_as_of: string | null;
+  near_full_threshold: number;
+  warehouses: LakeWarehouse[];
+  /** 24 dernières heures, par entrepôt puis par heure croissante */
+  history: { warehouse_id: number; hour: string; fill_rate: number }[];
+  shipments: ({ warehouse_id: number } & Record<ShipmentStatus, number>)[];
 };
 
-export function useWarehouses() {
+export type LakeWarehouse = {
+  warehouse_id: number;
+  name: string;
+  used_units: number;
+  capacity_units: number;
+  /** used_units / capacity_units, de 0 à 1 */
+  fill_rate: number;
+  status: 'normal' | 'near_full';
+  /** Dernier mouvement de stock pris en compte */
+  measured_at: string | null;
+};
+
+export function useLogistics() {
   return useQuery({
-    queryKey: ['logistics', 'warehouses'],
-    queryFn: () => http<Warehouse[]>(FILL_RATE_SOURCE.url),
-    refetchInterval: 15_000,
+    queryKey: ['logistics', 'summary'],
+    queryFn: () => http<LogisticsSummary>('/v1/dashboard/logistics'),
+    refetchInterval: 30_000, // le pipeline du lake recalcule toutes les 10 min
   });
 }
 

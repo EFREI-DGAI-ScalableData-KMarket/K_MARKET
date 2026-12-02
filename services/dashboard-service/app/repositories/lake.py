@@ -1,4 +1,8 @@
-"""Historique des KPI dans le data lake : table Delta consumption/sales_hourly sur MinIO, écrite par le batch.
+"""Lecture du data lake (tables Delta de la zone consumption sur MinIO, écrites par les jobs Spark).
+
+- sales_hourly : historique des KPI (Vue d'ensemble, comparaison avec la veille) ;
+- consumption(...) : tables de l'onglet Logistique (app/repositories/logistics.py).
+
 
 Lecture sans Spark (bibliothèque deltalake). Format attendu : docs/kpi-definitions.md.
 Le lake est facultatif pour la Vue d'ensemble : table absente, jour pas encore calculé ou MinIO arrêté
@@ -62,3 +66,36 @@ def _read(day: date) -> dict | None:
     if not rows:
         return None
     return {int(r["hour"]): r for r in rows}
+
+
+
+# Tables logistiques : recalculées par le pipeline toutes les 10 min ; 30 s de cache pour l'écran (rafraîchi toutes les 10 s).
+CONSUMPTION_CACHE_SECONDS = 30
+_consumption_cache: dict[tuple, tuple[float, list | None]] = {}
+
+
+def consumption(table: str, columns: list[str], filters: list | None = None) -> list[dict] | None:
+    """Lignes de consumption/<table>, ou None si la table n'est pas lisible (lake arrêté, table pas encore écrite)."""
+    key = (table, tuple(columns), tuple(filters or ()))
+    now = time.monotonic()
+    hit = _consumption_cache.get(key)
+    if hit and now - hit[0] < CONSUMPTION_CACHE_SECONDS:
+        return hit[1]
+    result = _read_consumption(table, columns, filters)
+    _consumption_cache[key] = (now, result)
+    return result
+
+
+def _read_consumption(table: str, columns: list[str], filters: list | None) -> list[dict] | None:
+    if not settings.lake_access_key:
+        return None
+    uri = f"s3://{settings.lake_bucket}/consumption/{table}"
+    try:
+        dt = DeltaTable(uri, storage_options=_storage_options())
+        return dt.to_pyarrow_table(filters=filters or None, columns=columns, engine="datafusion").to_pylist()
+    except TableNotFoundError:
+        log.info("Table absente du lake (%s) : pas encore calculée", uri)
+        return None
+    except Exception as e:  # MinIO arrêté, réseau, identifiants
+        log.warning("Lake injoignable (%s) : %s", uri, e)
+        return None

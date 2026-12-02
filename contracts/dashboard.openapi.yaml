@@ -159,7 +159,7 @@ components:
               capacity_units: { type: integer }
               fill_rate: { type: number, description: "used_units / capacity_units, de 0 à 1" }
               status: { type: string, enum: [normal, near_full], description: "near_full si fill_rate > near_full_threshold" }
-              measured_at: { type: string, format: date-time, description: "Heure du dernier événement de stock pris en compte" }
+              measured_at: { type: [string, "null"], format: date-time, description: "Heure du dernier événement de stock pris en compte ; null si l'entrepôt n'a encore aucun mouvement" }
         history:
           type: array
           description: Taux de remplissage par heure sur les 24 dernières heures, par entrepôt puis par heure croissante

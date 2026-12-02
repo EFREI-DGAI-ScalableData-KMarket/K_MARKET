@@ -69,6 +69,7 @@ def test_comparaison_avec_la_veille():
 
 
 KPI_URL = URL.rsplit("/summary", 1)[0] + "/kpi"
+LOGISTICS_URL = URL.rsplit("/summary", 1)[0] + "/logistics"
 
 
 @pytest.mark.parametrize("name, unit", [("orders", "count"), ("revenue_cents", "cents"), ("average_basket_cents", "cents")])
@@ -88,6 +89,25 @@ def test_detail_kpi_inconnu_400_et_roles():
     assert r.status_code == 400 and r.json()["code"] == "BAD_REQUEST"
     assert httpx.get(f"{KPI_URL}/orders", headers=token("customer"), timeout=5).status_code == 403
     assert httpx.get(f"{KPI_URL}/orders", timeout=5).status_code == 401
+
+
+@pytest.mark.parametrize("role", ["admin", "analyst", "logistics"])
+def test_logistique_roles_et_forme(role):
+    """Onglet Logistique, lu dans le lake : ok si le pipeline est passé, no_data sinon (jamais 500)."""
+    r = httpx.get(LOGISTICS_URL, headers=token(role), timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] in ("ok", "no_data") and body["near_full_threshold"] == 0.9
+    assert set(body) == {"status", "data_as_of", "near_full_threshold", "warehouses", "history", "shipments"}
+    for w in body["warehouses"]:
+        assert w["status"] == ("near_full" if w["fill_rate"] > 0.9 else "normal")
+    for row in body["shipments"]:
+        assert set(row) == {"warehouse_id", "preparing", "shipped", "delivered"}
+
+
+@pytest.mark.parametrize("role", ["catalog_manager", "customer", "service_account"])
+def test_logistique_refusee_403(role):
+    assert httpx.get(LOGISTICS_URL, headers=token(role), timeout=5).status_code == 403
 
 
 def test_metriques_prometheus():

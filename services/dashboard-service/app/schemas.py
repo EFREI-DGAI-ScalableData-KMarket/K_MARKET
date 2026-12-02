@@ -88,3 +88,37 @@ class KpiDetail(BaseModel):
     history_status: Literal["ok", "no_history"]
     history_as_of: datetime | None
     hours: list[KpiHour]
+
+
+# --- GET /v1/dashboard/logistics (onglet Logistique, données du lake) ---
+
+class LogisticsWarehouse(BaseModel):
+    warehouse_id: int
+    name: str
+    used_units: int
+    capacity_units: int
+    fill_rate: float
+    status: Literal["normal", "near_full"]
+    measured_at: datetime | None
+
+
+class LogisticsHour(BaseModel):
+    warehouse_id: int
+    hour: datetime
+    fill_rate: float
+
+
+class LogisticsShipments(BaseModel):
+    warehouse_id: int
+    preparing: int
+    shipped: int
+    delivered: int
+
+
+class LogisticsSummary(BaseModel):
+    status: Literal["ok", "no_data"]
+    data_as_of: datetime | None
+    near_full_threshold: float
+    warehouses: list[LogisticsWarehouse]
+    history: list[LogisticsHour]
+    shipments: list[LogisticsShipments]
