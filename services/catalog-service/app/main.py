@@ -1,4 +1,9 @@
 import logging
+import os
+from contextlib import asynccontextmanager
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -7,8 +12,59 @@ from app.routers import catalog
 from app.schemas.catalog import service
 from app.services.images import product_svg
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s%(levelname)s %(message)s")
-app = FastAPI(title="Catalog Service", version="1.0.0")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("catalog-service")
+
+# Scheduler for batch export
+scheduler = BackgroundScheduler(timezone="UTC")
+
+
+def run_catalog_export():
+    """Background job to export catalog to MinIO."""
+    if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() != "true":
+        return
+    
+    try:
+        from app.batch.catalog_raw_export import export_products
+        count = export_products()
+        log.info("Scheduled catalog export completed: %d products", count)
+    except Exception as e:
+        log.exception("Scheduled catalog export failed: %s", e)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup/shutdown lifecycle."""
+    # Start scheduler if export is enabled
+    if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() == "true":
+        cron_expr = os.getenv("BATCH_EXPORT_CRON", "*/10 * * * *")  # Every 10 mins
+        try:
+            parts = cron_expr.split()
+            if len(parts) == 5:
+                minute, hour, day, month, day_of_week = parts
+                trigger = CronTrigger(
+                    minute=minute, hour=hour, day=day,
+                    month=month, day_of_week=day_of_week, timezone="UTC"
+                )
+                scheduler.add_job(
+                    run_catalog_export, trigger=trigger,
+                    id="catalog_export", name="Catalog Raw Export",
+                    max_instances=1, coalesce=True
+                )
+                scheduler.start()
+                log.info("Catalog export scheduler started: %s", cron_expr)
+        except Exception as e:
+            log.error("Failed to start export scheduler: %s", e)
+    
+    yield
+    
+    # Shutdown
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+        log.info("Catalog export scheduler stopped")
+
+
+app = FastAPI(title="Catalog Service", version="1.0.0", lifespan=lifespan)
 
 
 @app.get("/v1/health")

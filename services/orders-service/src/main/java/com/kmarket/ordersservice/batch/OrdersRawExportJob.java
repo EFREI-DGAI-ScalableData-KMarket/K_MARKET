@@ -3,6 +3,7 @@ package com.kmarket.ordersservice.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
 import io.minio.UploadObjectArgs;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,8 @@ import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.ResultSetMetaData;
@@ -47,9 +50,10 @@ public class OrdersRawExportJob {
      * Exports:
      * - orders.orders
      * - orders.order_items
+     * - orders.customers (without sensitive auth data)
      */
     @Scheduled(
-            cron = "${batch.export.cron:0 0 2 * * *}",
+            cron = "${batch.export.cron:0 */10 * * * *}",
             zone = "UTC"
     )
     public void exportOrders() throws Exception {
@@ -95,12 +99,69 @@ public class OrdersRawExportJob {
                 runId
         );
 
+        // 3. Export customers (email is included for pseudonymization in Staging)
+        long customersCount = exportTable(
+                "customers",
+                """
+                SELECT id, name, email, created_at
+                FROM orders.customers
+                ORDER BY id
+                """,
+                date,
+                runId
+        );
+
+        // 4. Write manifest after all exports succeed
+        writeManifest(date, runId, ordersCount, itemsCount, customersCount);
+
         log.info(
-                "Orders Raw batch completed: runId={}, orders={}, items={}",
+                "Orders Raw batch completed: runId={}, orders={}, items={}, customers={}",
                 runId,
                 ordersCount,
-                itemsCount
+                itemsCount,
+                customersCount
         );
+    }
+
+    /**
+     * Writes a manifest file after all exports complete successfully.
+     * This allows downstream jobs to verify batch completeness.
+     */
+    private void writeManifest(
+            String date,
+            String runId,
+            long ordersCount,
+            long itemsCount,
+            long customersCount
+    ) throws Exception {
+
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("run_id", runId);
+        manifest.put("snapshot_date", date);
+        manifest.put("completed_at", Instant.now().toString());
+        manifest.put("datasets", Map.of(
+                "orders", ordersCount,
+                "order_items", itemsCount,
+                "customers", customersCount
+        ));
+        manifest.put("status", "complete");
+
+        String manifestJson = objectMapper.writeValueAsString(manifest);
+        byte[] manifestBytes = manifestJson.getBytes(StandardCharsets.UTF_8);
+
+        String manifestPath = "raw/orders/_manifests/snapshot_date=" + date
+                + "/run_" + runId + ".json";
+
+        minioClient.putObject(
+                PutObjectArgs.builder()
+                        .bucket(bucket)
+                        .object(manifestPath)
+                        .stream(new ByteArrayInputStream(manifestBytes), manifestBytes.length, -1)
+                        .contentType("application/json")
+                        .build()
+        );
+
+        log.info("Manifest written: {}/{}", bucket, manifestPath);
     }
 
     /**

@@ -118,6 +118,11 @@ services:
       OTEL_LOGS_EXPORTER: none
       OTEL_PYTHON_LOG_CORRELATION: "true"
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
+      # MinIO for reading historical KPIs from the Data Lake
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8006:8006"
     depends_on:
@@ -146,6 +151,13 @@ services:
       OTEL_LOGS_EXPORTER: none
       OTEL_PYTHON_LOG_CORRELATION: "true"
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
+      # Batch export to MinIO (Data Lake Raw zone)
+      BATCH_EXPORT_ENABLED: "true"
+      BATCH_EXPORT_CRON: "*/10 * * * *"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8004:8004"
     depends_on:
@@ -179,7 +191,7 @@ services:
       # stock et passage à "paid" (ou release + "payment_failed" si refus).
       PAYMENT_BASE_URL: http://payment-service:8003/v1
       BATCH_EXPORT_ENABLED: "true"
-      BATCH_EXPORT_CRON: "0 0 2 * * *"
+      BATCH_EXPORT_CRON: "0 */10 * * * *"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
       MINIO_ENDPOINT: http://minio:9000
@@ -482,6 +494,13 @@ services:
       STOCK_URL: http://stock-service:8002/v1
       AUTH_URL: http://auth-service:8005/v1
       STREAM_CONSUMER_API_KEY: ${STREAM_CONSUMER_API_KEY:?voir .env}
+      # MinIO credentials for Data Lake batch jobs
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+      # Pseudonymization secret for email hashing (Staging pipeline)
+      PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:-kmarket-default-pseudo-secret}
     depends_on:
       - postgres
     ports:
@@ -510,6 +529,34 @@ services:
     volumes:
       - ./spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
+
+  # Data Lake Pipeline Scheduler - runs Spark batch jobs on schedule
+  # Submits spark-submit commands to spark-master for the lake pipeline
+  lake-scheduler:
+    build: ./spark
+    image: kmarket-spark
+    container_name: lake-scheduler
+    profiles: ["lake", "spark"]
+    restart: unless-stopped
+    entrypoint: ["python3", "/opt/spark/jobs/scheduler/pipeline_scheduler.py"]
+    environment:
+      PIPELINE_ENABLED: "true"
+      PIPELINE_SCHEDULE: "5,15,25,35,45,55 * * * *"
+      PIPELINE_RUN_ON_START: "${LAKE_PIPELINE_RUN_ON_START:-false}"
+      SPARK_MASTER: spark://spark-master:7077
+      JOBS_PATH: /opt/spark/jobs/batch
+      # MinIO credentials for Spark jobs
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+      PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:-kmarket-default-pseudo-secret}
+    depends_on:
+      - spark-master
+      - minio
+    volumes:
+      - ./data-pipeline:/opt/spark/jobs:ro
+      - ./spark:/opt/spark-apps:ro
 
   ui:
     build: ./ui

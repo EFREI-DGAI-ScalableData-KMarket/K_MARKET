@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -178,3 +178,59 @@ migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc
 
 test-dashboard: .env  ## Tests d'intégration du service Dashboard (pile lancée)
 	@set -a && . ./.env && set +a && python -m pytest services/dashboard-service/tests -q
+
+# --- Data Lake Pipeline Commands ---
+
+SPARK_LAKE_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
+	--master spark://spark-master:7077 \
+	--conf spark.jars.ivy=/tmp/.ivy2 \
+	--jars /opt/spark/jars/delta/delta-spark_2.12-3.3.0.jar,/opt/spark/jars/delta/delta-storage-3.3.0.jar,/opt/spark/jars/delta/hadoop-aws-3.3.4.jar,/opt/spark/jars/delta/aws-java-sdk-bundle-1.12.262.jar \
+	--conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension \
+	--conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
+
+lake-raw-to-staging: .env  ## Raw → Staging: validate, deduplicate, pseudonymize, write Delta tables
+	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/raw_to_staging.py
+
+lake-staging-to-curated: .env  ## Staging → Curated: business transformations
+	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/staging_to_curated.py
+
+lake-curated-to-consumption: .env  ## Curated → Consumption: historical KPI calculations
+	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/curated_to_consumption.py
+
+lake-run: .env  ## Run complete Data Lake pipeline (Raw → Staging → Curated → Consumption)
+	@echo "Starting Data Lake pipeline..."
+	$(MAKE) lake-raw-to-staging || (echo "Raw → Staging FAILED"; exit 1)
+	@echo "Raw → Staging completed"
+	$(MAKE) lake-staging-to-curated || (echo "Staging → Curated FAILED"; exit 1)
+	@echo "Staging → Curated completed"
+	$(MAKE) lake-curated-to-consumption || (echo "Curated → Consumption FAILED"; exit 1)
+	@echo "Data Lake pipeline completed successfully!"
+
+lake-verify: .env  ## Verify Data Lake objects in MinIO
+	@echo "Verifying Data Lake structure..."
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/raw/ || echo "No raw data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/staging/ || echo "No staging data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/curated/ || echo "No curated data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/consumption/ || echo "No consumption data"
+
+lake-history: .env  ## Show Delta table history (time travel demo)
+	@echo "Delta Lake version history for curated/orders..."
+	docker compose exec spark-master /opt/spark/bin/spark-shell \
+		--jars /opt/spark/jars/delta/delta-spark_2.12-3.3.0.jar,/opt/spark/jars/delta/delta-storage-3.3.0.jar,/opt/spark/jars/delta/hadoop-aws-3.3.4.jar,/opt/spark/jars/delta/aws-java-sdk-bundle-1.12.262.jar \
+		--conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension \
+		--conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog \
+		-I /opt/spark/jobs/batch/show_delta_history.scala 2>/dev/null || echo "Run lake-run first to create Delta tables"
+
+lake-export-orders: .env  ## Trigger manual export of orders data to Raw zone
+	@echo "Triggering orders export (requires orders-service with batch.export.enabled=true)..."
+	curl -X POST http://localhost:8001/v1/actuator/scheduledtasks 2>/dev/null || \
+		echo "Manual trigger not available. Exports run on schedule (batch.export.cron)."
+
+lake-export-catalog: .env  ## Export catalog products to Raw zone
+	@set -a && . ./.env && set +a && \
+		MONGO_URI="mongodb://root:$$MONGO_ROOT_PASSWORD@localhost:27017/?authSource=admin" \
+		MINIO_ENDPOINT="localhost:9000" \
+		MINIO_ACCESS_KEY="$$MINIO_ROOT_USER" \
+		MINIO_SECRET_KEY="$$MINIO_ROOT_PASSWORD" \
+		python services/catalog-service/app/batch/catalog_raw_export.py
+
