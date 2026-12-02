@@ -32,3 +32,32 @@ export function shipmentShares(row: Record<ShipmentStatus, number>): { total: nu
   >;
   return { total, shares };
 }
+
+/** Expéditions par statut d'un entrepôt (warehouseId) ou de tous (null). */
+export function shipmentCounts(
+  rows: ({ warehouse_id: number } & Record<ShipmentStatus, number>)[],
+  warehouseId: number | null,
+): Record<ShipmentStatus, number> {
+  const counts = { preparing: 0, shipped: 0, delivered: 0 };
+  for (const r of rows) {
+    if (warehouseId !== null && r.warehouse_id !== warehouseId) continue;
+    for (const s of SHIPMENT_ORDER) counts[s] += r[s];
+  }
+  return counts;
+}
+
+/**
+ * Parts d'un anneau (camembert évidé) dessiné avec des cercles en pointillés : pour chaque statut, la longueur de
+ * son arc et son décalage le long du cercle de longueur circumference. Un statut à 0 n'a pas d'arc.
+ */
+export function donutSegments(counts: Record<ShipmentStatus, number>, circumference: number) {
+  const total = SHIPMENT_ORDER.reduce((sum, s) => sum + counts[s], 0);
+  let offset = 0;
+  return SHIPMENT_ORDER.flatMap((status) => {
+    if (!total || !counts[status]) return [];
+    const length = (counts[status] / total) * circumference;
+    const segment = { status, length, offset };
+    offset += length;
+    return [segment];
+  });
+}

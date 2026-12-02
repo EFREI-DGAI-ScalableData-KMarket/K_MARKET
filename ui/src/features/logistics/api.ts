@@ -46,9 +46,12 @@ export function useLogistics() {
   });
 }
 
+/** Filtre du tableau des expéditions, partagé avec le camembert de l'onglet Logistique. */
+export type ShipmentFilter = { warehouseId: number | null; status: ShipmentStatus | null };
+
 export const SHIPMENTS_PAGE_SIZE = 20;
 
-export function useShipments(filter: { warehouseId: number | null; status: ShipmentStatus | null }, page: number) {
+export function useShipments(filter: ShipmentFilter, page: number) {
   const params = new URLSearchParams({ limit: String(SHIPMENTS_PAGE_SIZE), offset: String(page * SHIPMENTS_PAGE_SIZE) });
   if (filter.warehouseId !== null) params.set('warehouse_id', String(filter.warehouseId));
   if (filter.status) params.set('status', filter.status);
