@@ -17,7 +17,7 @@ interrompu est rejoué et seuls les fichiers validés comptent. Il faut donc LIR
 raw/kafka (spark.read.json("s3a://kmarket-lake/raw/kafka")), jamais une liste de fichiers par
 motif : un motif contourne _spark_metadata et peut lire les fichiers d'un lot abandonné.
 
-Lancement : make raw-ingest (voir le Makefile).
+Lancement : conteneur spark-raw-ingest (make up-all, ou make raw-ingest).
 """
 import logging
 import os

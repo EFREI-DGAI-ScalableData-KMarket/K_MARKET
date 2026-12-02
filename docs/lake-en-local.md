@@ -38,12 +38,13 @@ docker compose logs -f orders-service | grep "Raw batch export"
 make mc-ls                               # raw/orders/orders/snapshot_date=…/run_….jsonl
 ```
 
-**Streaming (stock, expéditions)** — dans un 2e terminal, qui reste ouvert :
+**Streaming (stock, expéditions)** — le conteneur `spark-raw-ingest`, démarré par `make up-all`, tourne en arrière-plan :
 
 ```bash
-make raw-ingest
-make traffic                             # 3e terminal : du trafic pour avoir des événements
+make status                              # spark-raw-ingest doit être « Up »
+make traffic-start SALES=1               # du trafic en arrière-plan pour avoir des événements (make traffic-stop)
 make mc-ls                               # raw/kafka/topic=…/event_date=…/part-….json (au bout d'1 minute)
+make jobs-logs                           # en cas de doute : journaux des jobs (Ctrl+C n'arrête que l'affichage)
 ```
 
 **Entrepôts (nom, capacité)** — exportés par stock-service au démarrage puis toutes les 10 min ;

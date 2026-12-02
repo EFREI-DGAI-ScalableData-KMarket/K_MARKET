@@ -517,8 +517,6 @@ services:
     ports:
       - "127.0.0.1:7077:7077"   # URL du master (spark://spark-master:7077)
       - "127.0.0.1:8081:8080"   # interface web du master
-      - "127.0.0.1:4040:4040"   # interface du job en cours (Structured Streaming)
-      - "127.0.0.1:9101:9101"   # métriques du job temps réel (Prometheus : spark-master:9101)
     volumes:
       - ./spark:/opt/spark-apps:ro
       - ./data-pipeline:/opt/spark/jobs
@@ -541,6 +539,84 @@ services:
       SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.interval=600 -Dspark.worker.cleanup.appDataTtl=1800"
     depends_on:
       - spark-master
+    volumes:
+      - ./spark:/opt/spark-apps:ro
+      - sparkcheckpoints:/opt/spark-checkpoints
+
+  # Jobs de streaming, lancés avec la pile (make up-all) au lieu d'un terminal chacun.
+  # Le driver tourne dans ce conteneur (mode client) : les exécuteurs du worker le rappellent par son hostname.
+  # S'il s'arrête (Kafka, Postgres ou la migration analytics pas encore prêts), Docker le relance ;
+  # les checkpoints (volume partagé avec le worker) le font repartir où il en était.
+  spark-realtime:
+    build: ./spark
+    image: kmarket-spark
+    container_name: spark-realtime
+    hostname: spark-realtime
+    profiles: ["streaming-jobs"]
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - "spark://spark-master:7077"
+      - --conf
+      - "spark.jars.ivy=/tmp/.ivy2"
+      - --packages
+      - "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9"
+      - --conf
+      - "spark.cores.max=2"
+      - /opt/spark-apps/streaming/realtime.py
+    environment:
+      ANALYTICS_DSN: postgresql://analytics_svc:${ANALYTICS_DB_PASSWORD:?voir .env}@postgres:5432/kmarket
+      STOCK_URL: http://stock-service:8002/v1
+      AUTH_URL: http://auth-service:8005/v1
+      STREAM_CONSUMER_API_KEY: ${STREAM_CONSUMER_API_KEY:?voir .env}
+    depends_on:
+      - spark-master
+      - spark-worker
+      - kafka
+      - postgres
+    ports:
+      - "127.0.0.1:4040:4040"   # interface du job (Structured Streaming)
+      - "127.0.0.1:9101:9101"   # métriques du flux (Prometheus : spark-realtime:9101)
+    volumes:
+      - ./spark:/opt/spark-apps:ro
+      - sparkcheckpoints:/opt/spark-checkpoints
+
+  spark-raw-ingest:
+    build: ./spark
+    image: kmarket-spark
+    container_name: spark-raw-ingest
+    hostname: spark-raw-ingest
+    profiles: ["streaming-jobs"]
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - "spark://spark-master:7077"
+      - --conf
+      - "spark.jars.ivy=/tmp/.ivy2"
+      - --packages
+      - "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9"
+      # Jars de Delta et de s3a déjà dans l'image (voir LAKE_CLASSPATH dans le Makefile)
+      - --conf
+      - "spark.driver.extraClassPath=/opt/spark/jars/delta/*"
+      - --conf
+      - "spark.executor.extraClassPath=/opt/spark/jars/delta/*"
+      - --conf
+      - "spark.cores.max=1"
+      - --conf
+      - "spark.executor.memory=512m"
+      - /opt/spark-apps/streaming/raw_ingest.py
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+    depends_on:
+      - spark-master
+      - spark-worker
+      - kafka
+      - minio
     volumes:
       - ./spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints

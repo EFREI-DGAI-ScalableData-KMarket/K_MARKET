@@ -6,7 +6,7 @@ Lit orders.events et inventory.stock-changed (Kafka), calcule par fenêtre d'une
   - demand_minute   : demande nette par produit, puis stock_alerts (rupture proche, stock lu par l'API Stock)
   - warehouse_fill  : dernier remplissage de chaque entrepôt, saturation au-dessus de 90 %
 
-Lancement : make realtime. Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
+Lancement : conteneur spark-realtime (make up-all, ou make realtime). Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
 """
 import logging
 import os
@@ -66,7 +66,7 @@ ALERT_MINUTES = 30       # alerte si le stock tient moins de 30 minutes à ce ry
 NEAR_FULL = 0.90          # saturation proche au-dessus de 90 % (sujet, onglet Logistique)
 
 # --- Surveillance du flux (exigée par le sujet : débit, lag, erreurs ; tableau « Streaming et rôles ») ---
-# Le driver tourne dans le conteneur spark-master (make realtime) : Prometheus lit spark-master:9101/metrics.
+# Le driver tourne dans le conteneur spark-realtime : Prometheus lit spark-realtime:9101/metrics.
 METRICS_PORT = 9101
 INPUT_RATE = Gauge("kmarket_stream_input_rows_per_second", "Événements reçus par seconde (dernier lot)", ["query"])
 PROCESS_RATE = Gauge("kmarket_stream_processed_rows_per_second", "Événements traités par seconde (dernier lot)", ["query"])

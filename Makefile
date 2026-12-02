@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -25,6 +25,9 @@ LAKE_CLASSPATH = --conf 'spark.driver.extraClassPath=/opt/spark/jars/delta/*' \
 # Plusieurs jobs partagent le worker (4 cœurs, 2 Go) : chacun plafonne ses cœurs et sa mémoire, sinon le
 # premier lancé prend tout et les suivants restent en attente (WAITING dans http://localhost:8081).
 PYTHON ?= python3
+# Tous les profils : bases + MinIO + Kafka + Spark + pipeline du lake + jobs de streaming (spark-realtime, spark-raw-ingest).
+ALL_PROFILES = --profile lake --profile stream --profile spark --profile lake-pipeline --profile streaming-jobs
+COMPOSE_ALL = docker compose $(ALL_PROFILES)
 CHECKPOINTS_DIR = /opt/spark-checkpoints
 
 up: .env         ## Démarre les bases + seed (rien d'autre)
@@ -42,19 +45,19 @@ up-spark: .env   ## Démarre les bases + seed + Spark
 up-lake-stream: .env  ## Bases + seed + MinIO + Kafka
 	$(call compose_up,--profile lake --profile stream)
 
-up-all: .env     ## Démarre tout (bases + seed + MinIO + Kafka + Spark)
-	$(call compose_up,--profile lake --profile stream --profile spark --profile lake-pipeline)
+up-all: .env     ## Démarre tout, jobs temps réel et ingestion raw compris (bases + seed + MinIO + Kafka + Spark)
+	$(call compose_up,$(ALL_PROFILES))
 
 down:            ## Arrête les conteneurs (les données sont conservées)
-	docker compose --profile lake --profile stream --profile spark --profile lake-pipeline down
+	$(COMPOSE_ALL) down
 
 reset: .env      ## Supprime les volumes et réinitialise tout (scripts d'init + seed)
-	docker compose --profile lake --profile stream --profile spark --profile lake-pipeline down -v
+	$(COMPOSE_ALL) down -v
 	$(call compose_up,)
 
 reset-all: .env  ## Réinitialise tout (bases + MinIO + Kafka + Spark)
-	docker compose --profile lake --profile stream --profile spark --profile lake-pipeline down -v
-	$(call compose_up,--profile lake --profile stream --profile spark --profile lake-pipeline)
+	$(COMPOSE_ALL) down -v
+	$(call compose_up,$(ALL_PROFILES))
 
 seed: .env       ## Relance le seed (ne fait rien si les bases sont déjà peuplées)
 	docker compose run --rm seed
@@ -170,19 +173,39 @@ kafka-tail:      ## Événements Kafka en direct (make kafka-tail TOPIC=inventor
 	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
 	  --topic $(or $(TOPIC),inventory.stock-changed) --from-beginning --property print.key=true
 
-traffic: .env
+traffic: .env    ## Simule des clients pendant 120 s dans ce terminal (DURATION=, RPS=, SALES=1 pour de vraies ventes, HOT=23,154)
 	@set -a && . ./.env && set +a && $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
-realtime:        ## Lance le job Spark temps réel (Kafka -> schéma analytics)
-	$(SPARK_SUBMIT) --conf spark.cores.max=2 /opt/spark-apps/streaming/realtime.py
+traffic-start: .env  ## Même trafic en arrière-plan, 1 h par défaut (mêmes options) ; make traffic-stop pour l'arrêter
+	@if pgrep -f '[s]cripts/traffic.py' > /dev/null; then echo "Du trafic tourne déjà (make traffic-stop)"; exit 1; fi
+	@set -a && . ./.env && set +a && nohup $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),3600) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT)) > .traffic.log 2>&1 &
+	@echo "Trafic lancé en arrière-plan. Journal : tail -f .traffic.log ; arrêt : make traffic-stop"
+traffic-stop:    ## Arrête le trafic lancé par make traffic-start
+	@pkill -f '[s]cripts/traffic.py' && echo "Trafic arrêté" || echo "Aucun trafic en cours"
+# Les deux jobs de streaming sont des conteneurs (docker-compose.yml) : make up-all les lance, Docker les relance
+# s'ils s'arrêtent. Ces cibles servent à les démarrer seuls ou à les arrêter (pour libérer du CPU, par exemple).
+realtime:        ## Démarre le job temps réel en arrière-plan (Kafka -> schéma analytics) ; déjà lancé par make up-all
+	$(COMPOSE_ALL) up -d spark-realtime
+	@echo "Job temps réel lancé (conteneur spark-realtime). Journaux : make jobs-logs ; arrêt : make realtime-stop"
+realtime-stop:   ## Arrête le job temps réel (il reprendra où il en était)
+	$(COMPOSE_ALL) stop spark-realtime
 
 reset-checkpoints: ## Supprime les checkpoints Spark Streaming (tous, ou un seul : make reset-checkpoints NAME=kpi_orders)
 	docker compose exec spark-master sh -c 'rm -rf $(CHECKPOINTS_DIR)/$(if $(NAME),$(NAME),*)'
 	@echo "Checkpoints restants :"
 	@docker compose exec spark-master ls -la $(CHECKPOINTS_DIR)
 
-raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock, expéditions), dans un 2e terminal
-	$(SPARK_SUBMIT) $(LAKE_CLASSPATH) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
-		/opt/spark-apps/streaming/raw_ingest.py
+raw-ingest:      ## Démarre l'ingestion Kafka -> MinIO raw/kafka en arrière-plan ; déjà lancée par make up-all
+	$(COMPOSE_ALL) up -d spark-raw-ingest
+	@echo "Ingestion raw lancée (conteneur spark-raw-ingest). Journaux : make jobs-logs ; arrêt : make raw-ingest-stop"
+raw-ingest-stop: ## Arrête l'ingestion raw (elle reprendra où elle en était)
+	$(COMPOSE_ALL) stop spark-raw-ingest
+
+jobs-logs:       ## Suit dans un seul terminal les jobs (temps réel, ingestion raw, pipeline du lake) ; Ctrl+C ne les arrête pas
+	$(COMPOSE_ALL) logs -f --tail 20 spark-realtime spark-raw-ingest lake-scheduler
+
+status:          ## Ce qui tourne : jobs Spark, pipeline du lake, trafic
+	@docker ps -a --filter name=spark- --filter name=lake-scheduler --format 'table {{.Names}}\t{{.Status}}'
+	@pgrep -f '[s]cripts/traffic.py' > /dev/null && echo "trafic : en cours (tail -f .traffic.log)" || echo "trafic : arrêté"
 
 test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI, logistique), dans spark-master
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py

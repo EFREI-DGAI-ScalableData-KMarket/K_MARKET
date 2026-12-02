@@ -24,7 +24,7 @@ Ensuite, choix de la commande selon ce qui doit être lancer :
 | `make up-stream` | + Kafka + Kafka UI | Volet 4 (streaming) |
 | `make up-spark` | + Spark master + worker | Volets 2 et 4 (jobs Spark) |
 | `make up-lake-stream` | + MinIO + Kafka | Volets 2 et 4 ensemble |
-| `make up-all` | Tout | Démo finale |
+| `make up-all` | Tout, avec les jobs Spark temps réel et ingestion raw, et le pipeline du lake | Démo finale |
 
 **Exemples :**
 
@@ -38,6 +38,16 @@ make up-spark
 
 # Tout lancer pour la démo finale
 make up-all
+```
+
+Avec `make up-all`, les jobs tournent en arrière-plan (conteneurs `spark-realtime`, `spark-raw-ingest`,
+`lake-scheduler`) : pas de terminal à garder ouvert.
+
+```bash
+make status                  # ce qui tourne
+make jobs-logs               # journaux des jobs dans un seul terminal (Ctrl+C n'arrête que l'affichage)
+make traffic-start SALES=1   # clients simulés en arrière-plan, avec de vraies ventes ; make traffic-stop
+make realtime-stop           # arrêter un job (make realtime pour le relancer ; idem raw-ingest)
 ```
 
 Pour tout réinitialiser (volumes supprimés, scripts d'init rejoués) :
