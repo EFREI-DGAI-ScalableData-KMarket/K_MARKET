@@ -8,6 +8,9 @@ deltalake==1.7.0
 pyarrow>=16
 PyJWT
 prometheus-fastapi-instrumentator
+# Data Lake (MinIO Delta tables)
+deltalake>=0.18.0
+pyarrow>=14.0.0
 # Traces OpenTelemetry (instrumentation automatique, envoi OTLP/HTTP vers Jaeger)
 opentelemetry-distro
 opentelemetry-exporter-otlp-proto-http
