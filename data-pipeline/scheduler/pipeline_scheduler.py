@@ -40,12 +40,10 @@ JOBS_PATH = os.getenv("JOBS_PATH", "/opt/spark/jobs/batch")
 SPARK_CONF = [
     "--master", SPARK_MASTER,
     "--conf", "spark.jars.ivy=/tmp/.ivy2",
-    "--jars", ",".join([
-        "/opt/spark/jars/delta/delta-spark_2.12-3.3.0.jar",
-        "/opt/spark/jars/delta/delta-storage-3.3.0.jar",
-        "/opt/spark/jars/delta/hadoop-aws-3.3.4.jar",
-        "/opt/spark/jars/delta/aws-java-sdk-bundle-1.12.262.jar",
-    ]),
+    # Jars de Delta et de s3a présents dans l'image du worker : classpath plutôt que --jars, qui recopiait
+    # ~300 Mo par job dans le dossier de travail du worker (disque plein).
+    "--conf", "spark.driver.extraClassPath=/opt/spark/jars/delta/*",
+    "--conf", "spark.executor.extraClassPath=/opt/spark/jars/delta/*",
     "--conf", "spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension",
     "--conf", "spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog",
     # 1 cœur et 512 Mo : le batch tourne à côté du temps réel et de l'ingestion raw (worker : 4 cœurs, 2 Go)

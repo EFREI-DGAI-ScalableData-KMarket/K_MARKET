@@ -17,8 +17,11 @@ SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \
 	--conf spark.jars.ivy=/tmp/.ivy2 \
 	--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
-# Jars de Delta et de s3a (hadoop-aws 3.3.4 = version du Hadoop de Spark 3.5) : copiés dans l'image (spark/Dockerfile).
-LAKE_JARS = /opt/spark/jars/delta/delta-spark_2.12-3.3.0.jar,/opt/spark/jars/delta/delta-storage-3.3.0.jar,/opt/spark/jars/delta/hadoop-aws-3.3.4.jar,/opt/spark/jars/delta/aws-java-sdk-bundle-1.12.262.jar
+# Jars de Delta et de s3a (hadoop-aws 3.3.4 = version du Hadoop de Spark 3.5), présents dans l'image (spark/Dockerfile)
+# du master, du worker et du scheduler : on les met dans le classpath au lieu de --jars. Avec --jars, chaque job
+# recopiait ~300 Mo (aws-java-sdk-bundle) dans /opt/spark/work du worker, et le disque se remplissait.
+LAKE_CLASSPATH = --conf 'spark.driver.extraClassPath=/opt/spark/jars/delta/*' \
+	--conf 'spark.executor.extraClassPath=/opt/spark/jars/delta/*'
 # Plusieurs jobs partagent le worker (4 cœurs, 2 Go) : chacun plafonne ses cœurs et sa mémoire, sinon le
 # premier lancé prend tout et les suivants restent en attente (WAITING dans http://localhost:8081).
 PYTHON ?= python3
@@ -178,7 +181,7 @@ reset-checkpoints: ## Supprime les checkpoints Spark Streaming (tous, ou un seul
 	@docker compose exec spark-master ls -la $(CHECKPOINTS_DIR)
 
 raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock, expéditions), dans un 2e terminal
-	$(SPARK_SUBMIT) --jars $(LAKE_JARS) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
+	$(SPARK_SUBMIT) $(LAKE_CLASSPATH) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
 		/opt/spark-apps/streaming/raw_ingest.py
 
 test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI, logistique), dans spark-master
@@ -202,7 +205,7 @@ test-dashboard: .env  ## Tests d'intégration du service Dashboard (pile lancée
 SPARK_LAKE_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \
 	--conf spark.jars.ivy=/tmp/.ivy2 \
-	--jars $(LAKE_JARS) \
+	$(LAKE_CLASSPATH) \
 	--conf spark.cores.max=1 --conf spark.executor.memory=512m \
 	--conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension \
 	--conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
