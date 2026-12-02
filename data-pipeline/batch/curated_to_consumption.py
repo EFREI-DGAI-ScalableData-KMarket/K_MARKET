@@ -10,10 +10,10 @@ Consumption tables:
 - sales_by_category: Revenue by product category
 
 Business rules:
-- Only 'paid' orders count toward revenue
-- Revenue uses historical unit_price_cents from order_items
-- Timestamps use Europe/Paris business time
-- No double-counting across runs (idempotent)
+- sales_daily / sales_hourly: rules R1–R4 of docs/kpi-definitions.md, shared with the real-time job
+  (Europe/Paris, hour of order creation, paid = paid|preparing|shipped|delivered, amount = total_cents)
+- top_products / sales_by_category: historical unit_price_cents from order_items
+- No double-counting across runs (idempotent: each table is fully recomputed, overwrite)
 """
 
 import os
@@ -73,133 +73,86 @@ def read_curated(spark, table):
         return None
 
 
-def calculate_sales_daily(spark, orders_df, items_df):
-    """
-    Calculate daily sales KPIs.
-    
-    Only paid orders count toward revenue.
-    Business date is based on paid_at or updated_at in Europe/Paris timezone.
-    """
-    if orders_df is None or items_df is None:
-        log.warning("Missing data for sales_daily")
-        return None
+# Règles communes avec le temps réel (docs/kpi-definitions.md) : sans elles, l'écart avec la veille
+# affiché par dashboard-service comparerait deux définitions différentes.
+#   R1 fuseau Europe/Paris ; R2 heure de CRÉATION de la commande ; R3 statuts payés ci-dessous
+#   (une commande payée puis annulée est « cancelled » : elle ne compte plus) ; R4 montant = total_cents.
+PAID_STATUSES = ["paid", "preparing", "shipped", "delivered"]
 
-    # Filter paid orders only
-    paid_orders = orders_df.filter(F.col("status") == "paid")
-    
-    # Calculate revenue from order_items
-    order_revenue = (
-        items_df
-        .groupBy("order_id")
+
+def hourly_kpis(orders_df):
+    """KPI par heure locale de Paris : une ligne par (day, hour) qui a au moins une commande.
+
+    Colonnes du contrat consumption/sales_hourly (docs/kpi-definitions.md) : day, hour, orders,
+    orders_paid, revenue_cents, payments_failed, computed_at. Pas de panier moyen par heure :
+    dashboard-service le calcule à partir des sommes (une moyenne de moyennes serait fausse).
+    La session Spark est en UTC (create_spark) : from_utc_timestamp donne donc l'heure de Paris.
+    """
+    paid = F.col("status").isin(PAID_STATUSES)
+    return (
+        orders_df
+        .withColumn("_local", F.from_utc_timestamp(F.col("created_at"), BUSINESS_TZ))
+        .groupBy(F.to_date("_local").alias("day"), F.hour("_local").alias("hour"))
         .agg(
-            F.sum(F.col("quantity") * F.col("unit_price_cents")).alias("order_revenue_cents")
+            F.count(F.lit(1)).cast("long").alias("orders"),
+            F.sum(F.when(paid, 1).otherwise(0)).cast("long").alias("orders_paid"),
+            F.sum(F.when(paid, F.col("total_cents")).otherwise(0)).cast("long").alias("revenue_cents"),
+            F.sum(F.when(F.col("status") == "payment_failed", 1).otherwise(0)).cast("long").alias("payments_failed"),
         )
+        .withColumn("computed_at", F.current_timestamp())
     )
 
-    # Join orders with revenue
-    orders_with_revenue = paid_orders.join(
-        order_revenue,
-        paid_orders.order_id == order_revenue.order_id,
-        "left"
-    ).select(
-        paid_orders.order_id,
-        paid_orders.customer_id,
-        paid_orders.total_cents,
-        F.coalesce(order_revenue.order_revenue_cents, paid_orders.total_cents).alias("revenue_cents"),
-        # Use paid_at if available, otherwise updated_at
-        F.coalesce(paid_orders.paid_at, paid_orders.updated_at).alias("payment_time")
-    )
 
-    # Calculate business date in Europe/Paris
-    daily_kpis = (
-        orders_with_revenue
-        .withColumn(
-            "business_date",
-            F.to_date(F.from_utc_timestamp(F.col("payment_time"), BUSINESS_TZ))
-        )
-        .groupBy("business_date")
+def daily_kpis(orders_df):
+    """Mêmes règles, par jour de Paris, plus les clients distincts et le panier moyen du jour
+    (calculé à partir des sommes du jour)."""
+    paid = F.col("status").isin(PAID_STATUSES)
+    return (
+        orders_df
+        .withColumn("_local", F.from_utc_timestamp(F.col("created_at"), BUSINESS_TZ))
+        .groupBy(F.to_date("_local").alias("day"))
         .agg(
-            F.count("order_id").alias("paid_orders"),
-            F.sum("revenue_cents").alias("revenue_cents"),
-            F.countDistinct("customer_id").alias("unique_customers")
+            F.count(F.lit(1)).cast("long").alias("orders"),
+            F.sum(F.when(paid, 1).otherwise(0)).cast("long").alias("orders_paid"),
+            F.sum(F.when(paid, F.col("total_cents")).otherwise(0)).cast("long").alias("revenue_cents"),
+            F.sum(F.when(F.col("status") == "payment_failed", 1).otherwise(0)).cast("long").alias("payments_failed"),
+            F.countDistinct(F.when(paid, F.col("customer_id"))).cast("long").alias("unique_customers"),
         )
         .withColumn(
             "average_order_value_cents",
-            F.round(F.col("revenue_cents") / F.col("paid_orders")).cast("long")
+            F.when(F.col("orders_paid") > 0, F.round(F.col("revenue_cents") / F.col("orders_paid")))
+             .cast("long"),
         )
-        .withColumn("updated_at", F.current_timestamp())
+        .withColumn("computed_at", F.current_timestamp())
     )
 
+
+def calculate_sales_daily(spark, orders_df, items_df):
+    """consumption/sales_daily : KPI par jour (règles R1 à R4)."""
+    if orders_df is None:
+        log.warning("Missing data for sales_daily")
+        return None
+    daily = daily_kpis(orders_df)
     output_path = f"{ROOT}/consumption/sales_daily"
-    daily_kpis.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
-    
-    count = daily_kpis.count()
+    daily.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    count = daily.count()
     log.info("sales_daily: %d days", count)
     return count
 
 
 def calculate_sales_hourly(spark, orders_df, items_df):
+    """consumption/sales_hourly : KPI par heure (règles R1 à R4), lu par dashboard-service pour la veille.
+
+    Recalculé en entier à chaque passage (overwrite) : un rejeu ne crée pas de doublon, et chaque
+    passage crée une version Delta (time travel).
     """
-    Calculate hourly sales KPIs.
-    
-    Used for comparison with real-time Kafka analytics.
-    Hour is based on Europe/Paris business time.
-    """
-    if orders_df is None or items_df is None:
+    if orders_df is None:
         log.warning("Missing data for sales_hourly")
         return None
-
-    paid_orders = orders_df.filter(F.col("status") == "paid")
-    
-    order_revenue = (
-        items_df
-        .groupBy("order_id")
-        .agg(
-            F.sum(F.col("quantity") * F.col("unit_price_cents")).alias("order_revenue_cents")
-        )
-    )
-
-    orders_with_revenue = paid_orders.join(
-        order_revenue,
-        paid_orders.order_id == order_revenue.order_id,
-        "left"
-    ).select(
-        paid_orders.order_id,
-        paid_orders.total_cents,
-        F.coalesce(order_revenue.order_revenue_cents, paid_orders.total_cents).alias("revenue_cents"),
-        F.coalesce(paid_orders.paid_at, paid_orders.updated_at).alias("payment_time")
-    )
-
-    hourly_kpis = (
-        orders_with_revenue
-        .withColumn(
-            "business_datetime",
-            F.from_utc_timestamp(F.col("payment_time"), BUSINESS_TZ)
-        )
-        .withColumn(
-            "business_date",
-            F.to_date(F.col("business_datetime"))
-        )
-        .withColumn(
-            "hour",
-            F.hour(F.col("business_datetime"))
-        )
-        .groupBy("business_date", "hour")
-        .agg(
-            F.count("order_id").alias("paid_orders"),
-            F.sum("revenue_cents").alias("revenue_cents")
-        )
-        .withColumn(
-            "average_order_value_cents",
-            F.round(F.col("revenue_cents") / F.col("paid_orders")).cast("long")
-        )
-        .withColumn("updated_at", F.current_timestamp())
-    )
-
+    hourly = hourly_kpis(orders_df)
     output_path = f"{ROOT}/consumption/sales_hourly"
-    hourly_kpis.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
-    
-    count = hourly_kpis.count()
+    hourly.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    count = hourly.count()
     log.info("sales_hourly: %d hour buckets", count)
     return count
 

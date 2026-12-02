@@ -28,7 +28,7 @@ Les KPI de la Vue d'ensemble sont calculés deux fois : **aujourd'hui** par le f
 - **Annulation un autre jour que la création.** Le flux retire la commande au moment de l'annulation (aujourd'hui) ; le batch, recalculé chaque nuit, la retire du jour de sa création. Les totaux d'un jour peuvent donc différer de quelques commandes entre le soir (flux) et le lendemain (batch). Le batch fait foi pour l'historique.
 - **Taux de rupture** : c'est un état (produits actifs à 0 ÷ produits actifs), pas un cumul. Il n'a pas d'historique tant qu'on n'en photographie pas un par heure ; sans cela, il s'affiche sans comparaison.
 
-## Table attendue dans le lake (proposition, à valider avec Emmy)
+## Table du lake (écrite par `data-pipeline/batch/curated_to_consumption.py`, fonction `hourly_kpis`)
 
 `consumption/sales_hourly` (Delta), une ligne par heure locale :
 
@@ -42,4 +42,4 @@ Les KPI de la Vue d'ensemble sont calculés deux fois : **aujourd'hui** par le f
 | `payments_failed` | bigint | Échecs de paiement |
 | `computed_at` | timestamp | Fin du calcul (fraîcheur, catalogue) |
 
-Clé : (`day`, `hour`). Recalcul : chaque nuit après minuit pour les jours terminés (au moins la veille), par `MERGE`, pour qu'un rejeu ne crée pas de doublon. `sales_daily` = la même table agrégée par jour, si besoin.
+Clé : (`day`, `hour`). Recalcul : à chaque passage du pipeline, la table est recalculée en entier depuis curated (`overwrite`) : un rejeu ne crée pas de doublon, et chaque passage crée une version Delta (time travel). `sales_daily` applique les mêmes règles par jour (plus clients distincts et panier moyen du jour). Test : `data-pipeline/tests/test_consumption_kpis.py`.

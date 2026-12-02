@@ -14,6 +14,7 @@ Partir de `.env.example` (ou de son `.env` actuel) et vérifier :
 |---|---|---|
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | ses propres valeurs (mot de passe de 8 caractères ou plus) | compte de son MinIO ; jamais dans le dépôt |
 | `LAKE_BUCKET` | `kmarket-lake` | même nom de bucket que dans le code |
+| `PSEUDONYMIZATION_SECRET` | une valeur au hasard, gardée ensuite | sert à remplacer l'email du client par un code en staging ; si elle change, les codes changent |
 | `SPARK_WORKER_CORES` | `4` | avec `2`, le job temps réel prend tout et les autres jobs restent en attente |
 | `BATCH_EXPORT_CRON` | `"0 */5 * * * *"` (avec les guillemets) pendant les tests, puis à retirer | sinon l'export PostgreSQL → raw n'a lieu qu'à 2 h du matin (UTC) |
 
@@ -45,14 +46,19 @@ make traffic                             # 3e terminal : du trafic pour avoir de
 make mc-ls                               # raw/kafka/topic=…/event_date=…/part-….json (au bout d'1 minute)
 ```
 
-## 4. raw → staging
+## 4. raw → staging → curated → consumption (Delta)
+
+Le conteneur `lake-scheduler` (démarré par `make up-all`) lance le pipeline toutes les 10 minutes.
+Pour le lancer tout de suite :
 
 ```bash
-make raw-to-staging                      # contrôles, doublons, quarantaine
-make mc-ls                               # staging/orders/… et staging/quarantine/…
+make lake-run        # raw → staging (contrôles, doublons, email remplacé, quarantaine) → curated → consumption → catalogue
+make lake-verify     # contenu des 4 zones
+make lake-history    # versions Delta et lecture d'une version passée (démo time travel)
 ```
 
-Les étapes suivantes (curated, consumption en Delta) auront leur commande `make` quand les jobs existeront.
+Chaque étape existe aussi seule : `make lake-raw-to-staging`, `lake-staging-to-curated`,
+`lake-curated-to-consumption`, `lake-catalog`. Le détail des zones et des règles : `data-pipeline/README.md`.
 
 ## 5. Recommencer de zéro
 

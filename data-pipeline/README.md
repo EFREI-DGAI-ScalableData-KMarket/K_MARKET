@@ -151,7 +151,7 @@ Analytical Delta Lake tables for dashboards.
 ```
 consumption/
 ├── sales_daily/         (daily KPIs)
-├── sales_hourly/        (hourly KPIs)
+├── sales_hourly/        (KPI par heure, règles R1–R4 : lu par dashboard-service)
 ├── top_products/        (product performance)
 ├── sales_by_category/   (category breakdown)
 └── _reports/            (processing reports)
@@ -167,6 +167,9 @@ make lake-run
 make lake-raw-to-staging
 make lake-staging-to-curated
 make lake-curated-to-consumption
+
+# Data catalog (governance/catalog), also run at the end of lake-run and by the scheduler
+make lake-catalog
 
 # Verify data in MinIO
 make lake-verify
@@ -244,27 +247,19 @@ dt.history().show()
 | PostgreSQL `analytics` | Real-time events | Seconds | Today's live dashboard |
 | MinIO Consumption | Historical batch | Hours | Yesterday's comparison |
 
-### Dashboard Comparison API
+### Comparaison avec la veille (dashboard-service)
 
-```
-GET /v1/dashboard/comparison?through_hour=11
+Contrat : `contracts/dashboard.openapi.yaml`.
 
-{
-  "through_hour": 11,
-  "revenue": {
-    "today": 108000,
-    "yesterday": 100000,
-    "change_percent": 8.0
-  },
-  "orders": {
-    "today": 150,
-    "yesterday": 140,
-    "change_percent": 7.14
-  },
-  "yesterday_available": true,
-  "yesterday_source": "historical"
-}
-```
+- `GET /v1/dashboard/summary` : chiffres du jour (analytics) et, dans `comparison`, l'écart avec la veille
+  sur les heures pleines terminées (R5), la veille étant lue dans `consumption/sales_hourly`.
+- `GET /v1/dashboard/kpi/{kpi}` : un KPI heure par heure, aujourd'hui et hier.
+
+`sales_hourly` et `sales_daily` suivent les règles R1 à R4 de `docs/kpi-definitions.md`, les mêmes que
+le job temps réel (Paris, heure de création, statuts payés `paid|preparing|shipped|delivered`,
+montant `total_cents`) : sans elles, l'écart comparerait deux définitions différentes.
+Colonnes de `sales_hourly` : `day, hour, orders, orders_paid, revenue_cents, payments_failed, computed_at`.
+Test : `make test-spark` (`data-pipeline/tests/test_consumption_kpis.py`).
 
 ## Environment Variables
 
@@ -279,7 +274,7 @@ PSEUDONYMIZATION_SECRET=...
 
 # Spark
 SPARK_WORKER_MEMORY=2G
-SPARK_WORKER_CORES=2
+SPARK_WORKER_CORES=4
 ```
 
 ## Running the Pipeline
@@ -306,9 +301,9 @@ SPARK_WORKER_CORES=2
    make lake-history
    ```
 
-5. Access dashboard comparison:
+5. Check the comparison with yesterday in the dashboard (Vue d'ensemble), or:
    ```bash
-   curl http://localhost:8006/v1/dashboard/comparison
+   curl -H "Authorization: Bearer <jeton analyst>" http://localhost:8006/v1/dashboard/kpi/revenue
    ```
 
 ## Pipeline Dependencies

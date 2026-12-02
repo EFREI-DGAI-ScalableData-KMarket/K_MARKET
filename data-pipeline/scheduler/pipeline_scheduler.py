@@ -48,6 +48,9 @@ SPARK_CONF = [
     ]),
     "--conf", "spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension",
     "--conf", "spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog",
+    # 1 cœur et 512 Mo : le batch tourne à côté du temps réel et de l'ingestion raw (worker : 4 cœurs, 2 Go)
+    "--conf", "spark.cores.max=1",
+    "--conf", "spark.executor.memory=512m",
 ]
 
 # Pipeline stages in execution order
@@ -55,6 +58,7 @@ PIPELINE_STAGES = [
     ("raw_to_staging", "raw_to_staging.py"),
     ("staging_to_curated", "staging_to_curated.py"),
     ("curated_to_consumption", "curated_to_consumption.py"),
+    ("data_catalog", "data_catalog.py"),          # date de mise à jour de chaque jeu dans le catalogue
 ]
 
 
