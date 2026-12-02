@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark raw-to-staging
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime raw-ingest test-spark raw-to-staging reset-checkpoints
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -26,6 +26,7 @@ SPARK_SUBMIT_LAKE = docker compose exec spark-master /opt/spark/bin/spark-submit
 # Plusieurs jobs partagent le worker (4 cœurs, 2 Go) : chacun plafonne ses cœurs et sa mémoire, sinon le
 # premier lancé prend tout et les suivants restent en attente (WAITING dans http://localhost:8081).
 PYTHON ?= python3
+CHECKPOINTS_DIR = /opt/spark-checkpoints
 
 up: .env         ## Démarre les bases + seed (rien d'autre)
 	$(call compose_up,)
@@ -177,6 +178,11 @@ traffic: .env
 	@set -a && . ./.env && set +a && $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
 realtime:        ## Lance le job Spark temps réel (Kafka -> schéma analytics)
 	$(SPARK_SUBMIT) --conf spark.cores.max=2 /opt/spark-apps/streaming/realtime.py
+
+reset-checkpoints: ## Supprime les checkpoints Spark Streaming (tous, ou un seul : make reset-checkpoints NAME=kpi_orders)
+	docker compose exec spark-master sh -c 'rm -rf $(CHECKPOINTS_DIR)/$(if $(NAME),$(NAME),*)'
+	@echo "Checkpoints restants :"
+	@docker compose exec spark-master ls -la $(CHECKPOINTS_DIR)
 
 raw-ingest:      ## Lance l'ingestion streaming Kafka -> MinIO raw/kafka (stock, expéditions), dans un 2e terminal
 	$(SPARK_SUBMIT_LAKE) --conf spark.cores.max=1 --conf spark.executor.memory=512m \
