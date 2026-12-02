@@ -16,6 +16,7 @@ Business rules:
 - No double-counting across runs (idempotent: each table is fully recomputed, overwrite)
 """
 
+import json
 import os
 import logging
 from datetime import datetime, timezone
@@ -249,8 +250,10 @@ def write_consumption_report(spark, run_id, counts):
         "status": "success"
     }
     
-    report_df = spark.createDataFrame([report])
-    report_df.write.mode("overwrite").json(report_path)
+    # Lu depuis une chaîne JSON : createDataFrame ne sait pas typer une liste vide ou des valeurs toutes à None
+    # (CANNOT_DETERMINE_TYPE), alors que le lecteur JSON les accepte.
+    report_df = spark.read.json(spark.sparkContext.parallelize([json.dumps(report, default=str)]))
+    report_df.coalesce(1).write.mode("overwrite").json(report_path)
     log.info("Consumption report written to %s", report_path)
 
 

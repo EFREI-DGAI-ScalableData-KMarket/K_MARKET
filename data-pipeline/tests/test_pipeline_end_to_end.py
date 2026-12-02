@@ -17,7 +17,7 @@ spark = (SparkSession.builder.master("local[2]").config("spark.sql.session.timeZ
 spark.sparkContext.setLogLevel("ERROR")
 # L'UDF de pseudonymisation vient du module raw_to_staging : les workers doivent pouvoir l'importer
 # (sur le cluster, le job est lancé comme __main__ et l'UDF part avec lui).
-for job in ("raw_to_staging", "staging_to_curated", "curated_to_consumption", "logistics_pipeline"):
+for job in ("raw_to_staging", "staging_to_curated", "curated_to_consumption", "logistics_pipeline", "data_catalog"):
     spark.sparkContext.addPyFile(os.path.join(B, f"{job}.py"))
 _wf, _rf = DataFrameWriter.format, DataFrameReader.format
 DataFrameWriter.format = lambda self, f: _wf(self, "parquet" if f == "delta" else f)
@@ -64,6 +64,7 @@ for m in (raw_to_staging, staging_to_curated, curated_to_consumption, logistics_
     print(f"===== {m.__name__}"); m.main()
 
 rd = lambda p: spark.read.parquet(f"{ROOT}/{p}")
+rd_json = lambda p: spark.read.json(f"{ROOT}/{p}").collect()
 assert "email" not in rd("staging/orders/customers").columns                      # email remplacé dès staging
 assert "email_pseudonym" in rd("staging/orders/customers").columns
 assert rd("curated/orders").count() == 6                                         # la commande sans client est refusée
@@ -71,6 +72,15 @@ h = rd("consumption/sales_hourly").collect()
 assert len(h) == 1 and (h[0].hour, h[0].orders, h[0].orders_paid, h[0].revenue_cents, h[0].payments_failed) == (11, 6, 3, 9000, 1), h
 w = rd("consumption/warehouse_fill").collect()
 assert [(r.warehouse_name, r.used_units, r.fill_rate) for r in w] == [("Lyon", 40, 0.4)], w
-assert sorted(os.listdir(ROOT)) == ["consumption", "curated", "raw", "staging"]
+# Rapports sans anomalie ni comptes (liste vide, valeurs None) : ils plantaient createDataFrame.
+staging_to_curated.write_curation_report(spark, "vide", {"orders": 1}, [])
+curated_to_consumption.write_consumption_report(spark, "vide", {"sales_daily": None})
+assert rd_json("curated/_reports/run_id=vide")[0]["status"] == "success"
+assert rd_json("consumption/_reports/run_id=vide")[0]["status"] == "success"
+# Catalogue : ici Delta est absent, donc toutes les métadonnées sont vides (le cas qui faisait échouer l'inférence).
+import data_catalog
+data_catalog.ROOT, data_catalog.CATALOG_PATH = ROOT, f"{ROOT}/metadata/data_catalog"
+cat = data_catalog.build_catalog(spark).collect()
+assert len(cat) == len(data_catalog.CATALOG_ENTRIES) and {r.zone for r in cat} == {"staging", "curated", "consumption"}
 shutil.rmtree(ROOT, ignore_errors=True)
 print("OK : raw -> staging -> curated -> consumption (ventes et logistique)")

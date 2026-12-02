@@ -304,6 +304,14 @@ def get_table_metadata(spark, path: str) -> dict:
         }
 
 
+CATALOG_SCHEMA = StructType(
+    [StructField(name, StringType()) for name in ("dataset_name", "zone", "path", "source_service", "business_owner",
+                                                   "technical_owner", "description", "pii_fields", "schema")]
+    + [StructField("row_count", LongType()), StructField("delta_version", LongType()),
+       StructField("last_updated_at", TimestampType()), StructField("catalog_updated_at", TimestampType())]
+)
+
+
 def build_catalog(spark):
     """Build the data catalog with current metadata."""
     catalog_rows = []
@@ -318,8 +326,10 @@ def build_catalog(spark):
         }
         catalog_rows.append(row)
     
-    # Create DataFrame
-    catalog_df = spark.createDataFrame(catalog_rows)
+    # Schéma explicite : sans lui, une colonne vide partout (table pas encore écrite, row_count None)
+    # fait échouer l'inférence de createDataFrame (CANNOT_DETERMINE_TYPE).
+    catalog_df = spark.createDataFrame([tuple(r.get(f.name) for f in CATALOG_SCHEMA.fields) for r in catalog_rows],
+                                       CATALOG_SCHEMA)
     
     # Write as Delta table
     (

@@ -17,6 +17,7 @@ Business rules:
 - Consistency checks are applied
 """
 
+import json
 import os
 import logging
 from datetime import datetime, timezone
@@ -277,8 +278,10 @@ def write_curation_report(spark, run_id, counts, issues):
         "status": "success" if not issues else "warning"
     }
     
-    report_df = spark.createDataFrame([report])
-    report_df.write.mode("overwrite").json(report_path)
+    # Lu depuis une chaîne JSON : createDataFrame ne sait pas typer une liste vide ou des valeurs toutes à None
+    # (CANNOT_DETERMINE_TYPE), alors que le lecteur JSON les accepte.
+    report_df = spark.read.json(spark.sparkContext.parallelize([json.dumps(report, default=str)]))
+    report_df.coalesce(1).write.mode("overwrite").json(report_path)
     log.info("Curation report written to %s", report_path)
 
 
