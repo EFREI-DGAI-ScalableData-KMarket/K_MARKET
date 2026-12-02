@@ -87,14 +87,11 @@ spark:           ## Ouvre un shell Spark sur le master (console web : http://loc
 minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : http://localhost:9001)
 	docker compose exec minio sh
 
-mc:              ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
-	docker compose run --rm mc $(ARGS)
-
 spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
 	docker compose --profile spark up -d \
 		--no-deps --force-recreate spark-master
 
-mc: .env  ## Exécute une commande MinIO Client
+mc: .env  ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
 	docker compose --profile lake run --rm mc $(ARGS)
 
 mc-ls: .env  ## Liste les fichiers du Data Lake MinIO

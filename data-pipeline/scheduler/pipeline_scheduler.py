@@ -192,7 +192,8 @@ def main():
         coalesce=True,    # Skip missed runs
     )
     
-    log.info("Scheduler started. Next run: %s", scheduler.get_job("data_lake_pipeline").next_run_time)
+    # Avant start(), le job n'a pas encore de next_run_time (APScheduler 3) : on le demande au déclencheur.
+    log.info("Scheduler started. Next run: %s", trigger.get_next_fire_time(None, datetime.now(timezone.utc)))
     
     # Also run once at startup if requested
     if os.getenv("PIPELINE_RUN_ON_START", "false").lower() == "true":
