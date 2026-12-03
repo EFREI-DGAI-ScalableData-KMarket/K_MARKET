@@ -121,6 +121,7 @@ migrate: .env    ## Applique toutes les migrations idempotentes (lancé aussi pa
 	$(MAKE) migrate-idempotency-hash
 	$(MAKE) migrate-order-items-product-name
 	$(MAKE) migrate-order-status-rejected
+	$(MAKE) migrate-analytics
 
 migrate-orders-outbox: .env  ## Crée orders.outbox + droits si absents (transactional outbox)
 	@echo "Attente de PostgreSQL..."

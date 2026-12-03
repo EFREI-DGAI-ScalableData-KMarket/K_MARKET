@@ -80,6 +80,8 @@ L'API en lit les 24 dernières heures.
 
 ## 3. `consumption/shipments_by_status` : répartition des expéditions
 
+Cette table reste calculée dans le lake (analyse, catalogue de données), mais l'écran ne l'affiche plus : les comptes par statut de l'onglet Logistique viennent du service Stock, comme la liste des expéditions, pour que les deux soient toujours d'accord.
+
 Une ligne par entrepôt et par statut, état courant. Réécrite à chaque calcul.
 
 | Colonne | Type | Calcul |
@@ -101,4 +103,4 @@ Un statut sans expédition peut être absent : l'API complète par 0.
 
 ## Fraîcheur
 
-Le sujet vise, pour logistics, une latence événement → écran p95 < 5 s, en précisant que ces cibles sont à adapter à la machine. Le chemin du lake (raw-ingest, un lot par minute, puis le pipeline toutes les 10 min) ne peut pas tenir cette cible : l'état courant des entrepôts vient donc du job temps réel (Kafka → Spark → `analytics.warehouse_fill`, mesuré par l'alerte Prometheus StreamSlow), comme les alertes de saturation de la vue d'ensemble. Le lake fournit ce qui n'a pas besoin d'être immédiat : l'historique sur 24 h (l'heure en cours prend la valeur du flux) et les expéditions par statut. L'onglet affiche les deux fraîcheurs : `live_as_of` (flux) et `data_as_of` (lake). Flux arrêté : les cartes reprennent le dernier calcul du lake (`fill_source` = `lake`).
+Le sujet vise, pour logistics, une latence événement → écran p95 < 5 s, en précisant que ces cibles sont à adapter à la machine. Le chemin du lake (raw-ingest, un lot par minute, puis le pipeline toutes les 10 min) ne peut pas tenir cette cible : l'état courant des entrepôts vient donc du job temps réel (Kafka → Spark → `analytics.warehouse_fill`, mesuré par l'alerte Prometheus StreamSlow), comme les alertes de saturation de la vue d'ensemble. Le lake fournit ce qui n'a pas besoin d'être immédiat : l'historique sur 24 h (l'heure en cours prend la valeur du flux). L'onglet affiche les deux fraîcheurs : `live_as_of` (flux) et `data_as_of` (lake). Flux arrêté : les cartes reprennent le dernier calcul du lake (`fill_source` = `lake`).

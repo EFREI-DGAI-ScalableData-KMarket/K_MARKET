@@ -93,8 +93,10 @@ paths:
       tags: [Stock]
       summary: Créer le stock d'un produit dans un entrepôt
       description: |
-        Appelé par le service Catalogue après la création d'un produit.
-        Rôles : service_account, admin.
+        Appelé par le service Catalogue après la création d'un produit, ou depuis l'écran pour ajouter un article
+        dans un entrepôt où il n'a pas encore de stock.
+        Refusé (409) si la quantité ferait dépasser la capacité de l'entrepôt.
+        Rôles : admin, logistics, service_account.
       requestBody:
         required: true
         content:
@@ -115,7 +117,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Stock déjà existant pour ce produit dans cet entrepôt
+          description: Stock déjà existant pour ce produit dans cet entrepôt, ou capacité de l'entrepôt dépassée
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -207,6 +209,8 @@ paths:
         Remplace la quantité disponible par la valeur donnée (idempotent : la même valeur ne change rien).
         La ligne doit exister (sinon 404 : la créer avec POST /stock).
         Émet un événement `inventory.stock-changed` (reason `adjustment`) si la quantité change.
+        Une hausse qui ferait dépasser la capacité de l'entrepôt est refusée (409). Au-dessus de 90 %, la hausse
+        reste permise : c'est le seuil d'alerte (saturation proche), pas la limite physique.
         Rôles : admin, logistics, service_account.
       parameters:
         - $ref: '#/components/parameters/ProductId'
@@ -226,6 +230,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Capacité de l'entrepôt dépassée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   # 
   # RESERVATIONS (Saga)

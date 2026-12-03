@@ -42,7 +42,7 @@ def test_roles_autorises_et_forme_de_la_reponse(role):
     r = httpx.get(URL, headers=token(role), timeout=5)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"data_as_of", "today", "hourly", "stock_alerts", "warehouses", "comparison"}
+    assert set(body) == {"data_as_of", "stream_alive_at", "today", "hourly", "stock_alerts", "warehouses", "comparison"}
     assert set(body["today"]) == {"orders", "orders_paid", "revenue_cents", "average_basket_cents", "payments_failed"}
 
 
@@ -99,12 +99,10 @@ def test_logistique_roles_et_forme(role):
     body = r.json()
     assert body["status"] in ("ok", "no_data") and body["near_full_threshold"] == 0.9
     assert set(body) == {"status", "fill_source", "live_as_of", "data_as_of", "near_full_threshold",
-                         "warehouses", "history", "shipments"}
+                         "warehouses", "history"}
     assert body["fill_source"] in (("stream", "lake") if body["status"] == "ok" else (None,))
     for w in body["warehouses"]:
         assert w["status"] == ("near_full" if w["fill_rate"] > 0.9 else "normal")
-    for row in body["shipments"]:
-        assert set(row) == {"warehouse_id", "preparing", "shipped", "delivered"}
 
 
 @pytest.mark.parametrize("role", ["catalog_manager", "customer", "service_account"])

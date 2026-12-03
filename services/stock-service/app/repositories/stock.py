@@ -147,10 +147,27 @@ class StockRepository:
             found = {s["product_id"]: s for s in self._summaries(conn, ids)}
         return [found[i] for i in ids]
 
+    @staticmethod
+    def _check_capacity(conn, warehouse_id: int, added: int) -> None:
+        """Refuse un ajout qui ferait dépasser la capacité de l'entrepôt (Conflict). Au-dessus de 90 %, l'ajout reste
+        permis : c'est le seuil d'alerte (saturation proche), pas la limite physique. Verrouille l'entrepôt jusqu'à la
+        fin de la transaction : deux ajouts simultanés ne peuvent pas dépasser la capacité à eux deux.
+        Seules les entrées manuelles passent ici : une réservation libérée (Saga) rend des unités qui étaient déjà
+        dans l'entrepôt, et une compensation ne doit jamais échouer."""
+        cap = conn.execute("SELECT name, capacity_units FROM inventory.warehouses WHERE id = %s FOR UPDATE",
+                           (warehouse_id,)).fetchone()
+        if cap is None:
+            raise NotFound(f"Entrepôt {warehouse_id} introuvable")
+        used = conn.execute("SELECT COALESCE(SUM(quantity), 0)::int AS used FROM inventory.stock WHERE warehouse_id = %s",
+                            (warehouse_id,)).fetchone()["used"]
+        if used + added > cap["capacity_units"]:
+            free = max(0, cap["capacity_units"] - used)
+            raise Conflict(f"Capacité dépassée pour {cap['name']} : {used} / {cap['capacity_units']} unités, "
+                           f"{free} place(s) libre(s) pour {added} demandée(s)")
+
     def create_initial_stock(self, product_id: int, warehouse_id: int, quantity: int) -> dict:
         with self._connect() as conn:
-            if not conn.execute("SELECT 1 FROM inventory.warehouses WHERE id = %s", (warehouse_id,)).fetchone():
-                raise NotFound(f"Entrepôt {warehouse_id} introuvable")
+            self._check_capacity(conn, warehouse_id, quantity)          # 404 si l'entrepôt n'existe pas
             if conn.execute("SELECT 1 FROM inventory.stock WHERE product_id = %s AND warehouse_id = %s",
                             (product_id, warehouse_id)).fetchone():
                 raise Conflict("Stock déjà existant pour ce produit dans cet entrepôt")
@@ -163,13 +180,16 @@ class StockRepository:
         return self.get_stock_item(product_id, warehouse_id)
 
     def set_quantity(self, product_id: int, warehouse_id: int, quantity: int) -> dict:
-        """Fixe la quantité disponible (réapprovisionnement, inventaire). Idempotent : même valeur, aucun événement."""
+        """Fixe la quantité disponible (réapprovisionnement, inventaire). Idempotent : même valeur, aucun événement.
+        Une hausse qui ferait dépasser la capacité de l'entrepôt est refusée (Conflict)."""
         with self._connect() as conn:
             current = conn.execute("SELECT quantity FROM inventory.stock WHERE product_id = %s AND warehouse_id = %s "
                                    "FOR UPDATE", (product_id, warehouse_id)).fetchone()
             if current is None:
                 raise NotFound("Aucun stock pour ce produit dans cet entrepôt (créer avec POST /stock)")
             delta = quantity - current["quantity"]
+            if delta > 0:
+                self._check_capacity(conn, warehouse_id, delta)
             if delta:
                 conn.execute("UPDATE inventory.stock SET quantity = %s, updated_at = now() "
                              "WHERE product_id = %s AND warehouse_id = %s", (quantity, product_id, warehouse_id))

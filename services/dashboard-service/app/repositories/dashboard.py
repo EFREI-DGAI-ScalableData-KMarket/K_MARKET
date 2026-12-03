@@ -67,6 +67,10 @@ SELECT GREATEST((SELECT max(updated_at) FROM analytics.kpi_minute),
 """
 
 
+# Signal de vie du job (toutes les 15 s, même sans événement) : distingue « aucune vente » de « flux arrêté ».
+STREAM_ALIVE_AT = "SELECT max(alive_at) AS alive_at FROM analytics.stream_heartbeat WHERE job = 'realtime'"
+
+
 def _today_by_hour(conn) -> dict:
     return {r["hour"]: r for r in conn.execute(TODAY_BY_HOUR).fetchall()}
 
@@ -94,10 +98,11 @@ def summary() -> dict:
         alerts = conn.execute(ALERTS).fetchall()
         warehouses = conn.execute(WAREHOUSES).fetchall()
         data_as_of = conn.execute(DATA_AS_OF).fetchone()["data_as_of"]
+        stream_alive_at = conn.execute(STREAM_ALIVE_AT).fetchone()["alive_at"]
         today_by_hour = _today_by_hour(conn)
 
     today["average_basket_cents"] = k.value("average_basket_cents", today)
-    return {"data_as_of": data_as_of, "today": today, "hourly": hourly,
+    return {"data_as_of": data_as_of, "stream_alive_at": stream_alive_at, "today": today, "hourly": hourly,
             "stock_alerts": alerts, "warehouses": warehouses,
             "comparison": _comparison(today_by_hour, now)}
 

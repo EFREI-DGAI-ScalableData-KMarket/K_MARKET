@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Notice, fieldClass } from '../../ui/ui';
-import { useUpdateStock, type StockItem } from './api';
+import { useUpdateStock, useWarehouseFill, type StockItem } from './api';
+import { capacityCheck } from './capacity';
 
 /**
  * Ajuster le stock d'un produit dans un entrepôt (réapprovisionnement, inventaire, correction).
@@ -23,6 +24,9 @@ export function AdjustStockDialog({ item, onClose }: { item: StockItem; onClose:
 
   const parsed = /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
   const delta = parsed === null ? null : parsed - item.quantity;
+  // Ouverte seulement pour admin et logistics, qui lisent le remplissage des entrepôts.
+  const fill = useWarehouseFill(true);
+  const capacity = capacityCheck(fill.data?.find((w) => w.id === item.warehouse_id), delta ?? 0);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -33,6 +37,10 @@ export function AdjustStockDialog({ item, onClose }: { item: StockItem; onClose:
     }
     if (delta === 0) {
       dialog.current?.close();
+      return;
+    }
+    if (capacity?.over) {
+      setError(`Pas assez de place : ${capacity.free.toLocaleString('fr-FR')} unités au plus en plus de l'actuel`);
       return;
     }
     update.mutate(
@@ -88,6 +96,13 @@ export function AdjustStockDialog({ item, onClose }: { item: StockItem; onClose:
             </span>
           )}
         </div>
+
+        {capacity && (
+          <p className={`m-0 text-xs ${capacity.over ? 'font-semibold text-bad' : capacity.nearFull ? 'font-semibold text-warn' : 'text-muted'}`}>
+            {capacity.text}
+            {capacity.over ? ' : capacité dépassée' : capacity.nearFull ? ' : saturation proche (au-dessus de 90 %)' : ''}
+          </p>
+        )}
 
         <p className="m-0 text-xs text-muted">
           La quantité saisie remplace la quantité actuelle (réapprovisionnement, inventaire, correction). Le service Stock publie

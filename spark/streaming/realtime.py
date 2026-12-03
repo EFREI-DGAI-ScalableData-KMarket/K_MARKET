@@ -5,11 +5,13 @@ Lit orders.events et inventory.stock-changed (Kafka), calcule par fenêtre d'une
   - kpi_minute      : commandes, CA, échecs de paiement (Vue d'ensemble)
   - demand_minute   : demande nette par produit, puis stock_alerts (rupture proche, stock lu par l'API Stock)
   - warehouse_fill  : dernier remplissage de chaque entrepôt, saturation au-dessus de 90 %
+  - stream_heartbeat : signal de vie toutes les 15 s, même sans événement (voir keep_alive)
 
 Lancement : conteneur spark-realtime (make up-all, ou make realtime). Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
 """
 import logging
 import os
+import threading
 import time
 
 import httpx
@@ -64,6 +66,8 @@ API_KEY = os.environ["STREAM_CONSUMER_API_KEY"]
 HORIZON_MINUTES = 5      # rythme de vente calculé sur les 5 dernières minutes
 ALERT_MINUTES = 30       # alerte si le stock tient moins de 30 minutes à ce rythme
 NEAR_FULL = 0.90          # saturation proche au-dessus de 90 % (sujet, onglet Logistique)
+HEARTBEAT_SECONDS = 15   # signal « job vivant » (analytics.stream_heartbeat)
+ALERTS_EVERY_SECONDS = 60  # réévaluation des ruptures proches, même sans vente
 
 # --- Surveillance du flux (exigée par le sujet : débit, lag, erreurs ; tableau « Streaming et rôles ») ---
 # Le driver tourne dans le conteneur spark-realtime : Prometheus lit spark-realtime:9101/metrics.
@@ -247,8 +251,16 @@ ON CONFLICT (warehouse_id) DO UPDATE SET
 WHERE EXCLUDED.measured_at > warehouse_fill.measured_at              -- jamais un état plus ancien sur un plus récent
 """
 
+_alerts_lock = threading.Lock()   # appelée par le lot « demand » et par keep_alive : jamais deux à la fois
+
+
 def evaluate_stock_alerts(conn):
     """Rupture proche : rythme de vente (5 dernières minutes) comparé au stock restant lu par l'API Stock."""
+    with _alerts_lock:
+        _evaluate_stock_alerts(conn)
+
+
+def _evaluate_stock_alerts(conn):
     selling = conn.execute(SELLING, (HORIZON_MINUTES,)).fetchall()
     if selling:
         ids = ",".join(str(pid) for pid, _ in selling[:200])                  # l'API accepte 200 ids maximum
@@ -315,4 +327,32 @@ to_postgres(demand_per_minute(stock), "demand", DEMAND_UPSERT,
 # near_full apparaît deux fois : la 2e alimente le CASE de near_full_since (paramètres positionnels).
 to_postgres(warehouse_fill(stock), "warehouse_fill", FILL_UPSERT,
             ["warehouse_id", "used_units", "capacity_units", "fill_rate", "near_full", "measured_at", "near_full"])
+HEARTBEAT_UPSERT = """
+INSERT INTO analytics.stream_heartbeat (job, alive_at) VALUES ('realtime', now())
+ON CONFLICT (job) DO UPDATE SET alive_at = now()
+"""
+
+
+def keep_alive(queries):
+    """Sans événement, aucun lot n'écrit : l'écran croirait le flux arrêté et les alertes resteraient figées.
+    Toutes les 15 s, si les requêtes tournent, on note que le job est vivant ; toutes les 60 s, on réévalue les
+    ruptures proches (un produit qui ne se vend plus depuis 5 min n'est plus en danger, un stock réapprovisionné
+    tient plus longtemps). Le thread s'arrête avec le driver : plus de signal, l'écran affiche « flux arrêté »."""
+    last_alerts = 0.0
+    while True:
+        time.sleep(HEARTBEAT_SECONDS)
+        try:
+            with psycopg.connect(DSN, options="-c TimeZone=UTC") as conn:
+                if all(q.isActive for q in queries):
+                    conn.execute(HEARTBEAT_UPSERT)
+                    conn.commit()
+                if time.monotonic() - last_alerts >= ALERTS_EVERY_SECONDS:
+                    last_alerts = time.monotonic()
+                    evaluate_stock_alerts(conn)
+        except Exception:
+            ERRORS.labels("demand").inc()
+            log.exception("signal de vie ou réévaluation des alertes impossible")
+
+
+threading.Thread(target=keep_alive, args=(list(spark.streams.active),), name="keep-alive", daemon=True).start()
 spark.streams.awaitAnyTermination()

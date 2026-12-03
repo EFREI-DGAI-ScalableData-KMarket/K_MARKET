@@ -69,6 +69,7 @@ class Comparison(BaseModel):
 
 class Summary(BaseModel):
     data_as_of: datetime | None
+    stream_alive_at: datetime | None
     today: Today
     hourly: list[Hour]
     stock_alerts: list[StockAlert]
@@ -108,13 +109,6 @@ class LogisticsHour(BaseModel):
     fill_rate: float
 
 
-class LogisticsShipments(BaseModel):
-    warehouse_id: int
-    preparing: int
-    shipped: int
-    delivered: int
-
-
 class LogisticsSummary(BaseModel):
     status: Literal["ok", "no_data"]
     fill_source: Literal["stream", "lake"] | None
@@ -123,4 +117,3 @@ class LogisticsSummary(BaseModel):
     near_full_threshold: float
     warehouses: list[LogisticsWarehouse]
     history: list[LogisticsHour]
-    shipments: list[LogisticsShipments]

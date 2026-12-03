@@ -9,6 +9,12 @@ export type StockSummary = { product_id: number; total_quantity: number };
 
 export type WarehouseName = { id: number; name: string };
 
+/** Entrepôt avec son remplissage (GET /warehouses, rôles admin, logistics, analyst) : état actuel de la base Stock. */
+export type WarehouseFill = WarehouseName & { capacity_units: number; used_units: number; fill_rate: number; status: 'normal' | 'near_full' };
+
+/** Seuil d'alerte du sujet (saturation proche) ; la capacité (100 %) est la limite que le service Stock fait respecter. */
+export const NEAR_FULL_RATE = 0.9;
+
 /** Ligne de stock d'un produit dans un entrepôt (StockItem du contrat). */
 export type StockItem = { product_id: number; warehouse_id: number; warehouse_name: string; quantity: number; updated_at: string };
 export type StockDetail = StockSummary & { by_warehouse: StockItem[] };
@@ -82,6 +88,33 @@ export function useUpdateStock() {
       }),
     onSuccess: () => {
       // Le stock change partout : cartes, fiche, stocks bas, taux de rupture, remplissage des entrepôts.
+      qc.invalidateQueries({ queryKey: ['stock'] });
+      qc.invalidateQueries({ queryKey: ['logistics'] });
+    },
+  });
+}
+/** Remplissage actuel des entrepôts, pour choisir où ranger et ne pas dépasser la capacité. */
+export function useWarehouseFill(enabled: boolean) {
+  return useQuery({
+    queryKey: ['stock', 'warehouses'],
+    enabled,
+    queryFn: () => http<WarehouseFill[]>('/v1/warehouses'),
+  });
+}
+
+/**
+ * Ajoute un produit dans un entrepôt où il n'a pas encore de ligne de stock (POST /stock, rôles admin, logistics).
+ * Refusé (409) si la quantité dépasse la place libre de l'entrepôt. Émet inventory.stock-changed (reason « initial »).
+ */
+export function useCreateStock() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, warehouseId, quantity }: { productId: number; warehouseId: number; quantity: number }) =>
+      http<StockItem>('/v1/stock', {
+        method: 'POST',
+        body: JSON.stringify({ product_id: productId, warehouse_id: warehouseId, quantity }),
+      }),
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['stock'] });
       qc.invalidateQueries({ queryKey: ['logistics'] });
     },

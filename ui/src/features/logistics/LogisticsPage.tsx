@@ -1,42 +1,43 @@
-import { useState } from 'react';
 import { getRoles } from '../../auth/auth';
 import { can } from '../../auth/permissions';
 import { formatRelative } from '../../lib/format';
 import { Badge, Notice } from '../../ui/ui';
-import { useLogistics, type Warehouse, type LogisticsSummary, type ShipmentFilter, type ShipmentStatus } from './api';
-import { donutSegments, historyOf, pct, SHIPMENT_ORDER, shipmentCounts, sparkline } from './fill';
+import { useLogistics, type LogisticsSummary, type Warehouse } from './api';
+import { historyOf, pct, sparkline } from './fill';
 import { ShipmentsTable } from './ShipmentsTable';
+import { StockRisks } from './StockRisks';
 
+/**
+ * Onglet Logistique, dans l'ordre des questions du logisticien (sujet : rôle logistics) :
+ * 1. un entrepôt va-t-il déborder ? (remplissage en direct, alerte au-dessus de 90 %, courbe du lake) ;
+ * 2. un produit va-t-il manquer ? (ruptures proches du flux, produits déjà en rupture, réapprovisionnement) ;
+ * 3. quelles expéditions faire avancer ? (service Stock, en direct).
+ */
 export function LogisticsPage() {
   const canRead = can(getRoles(), 'warehouses.read');
-  // Filtre du tableau des expéditions, réglé aussi par le camembert.
-  const [filter, setFilter] = useState<ShipmentFilter>({ warehouseId: null, status: null });
 
   return (
     <section className="flex flex-col gap-5">
       <div>
         <h1 className="m-0 text-[28px] font-extrabold tracking-tight">Logistique</h1>
-        <p className="m-0 text-sm text-muted">Remplissage des entrepôts et suivi des expéditions</p>
+        <p className="m-0 text-sm text-muted">Remplissage des entrepôts, ruptures de stock et expéditions</p>
       </div>
 
       {!canRead ? (
         <Notice>Les entrepôts et les expéditions sont réservés aux rôles admin, logistics et analyst.</Notice>
       ) : (
         <>
-          <LogisticsSection filter={filter} onFilterChange={setFilter} />
-          <ShipmentsTable filter={filter} onFilterChange={setFilter} />
+          <WarehousesSection />
+          <StockRisks />
+          <ShipmentsTable />
         </>
       )}
     </section>
   );
 }
 
-type FilterProps = { filter: ShipmentFilter; onFilterChange: (f: ShipmentFilter) => void };
-
-/**
- * Remplissage (état courant du flux temps réel, courbes du data lake) et répartition des expéditions (data lake).
- */
-function LogisticsSection({ filter, onFilterChange }: FilterProps) {
+/** Remplissage : état courant du flux temps réel, courbes du data lake. */
+function WarehousesSection() {
   const logistics = useLogistics();
   const data = logistics.data;
 
@@ -50,12 +51,7 @@ function LogisticsSection({ filter, onFilterChange }: FilterProps) {
       </Notice>
     );
   }
-  return (
-    <>
-      <Warehouses data={data} />
-      <ShipmentsDonut data={data} filter={filter} onFilterChange={onFilterChange} />
-    </>
-  );
+  return <Warehouses data={data} />;
 }
 
 function Warehouses({ data }: { data: LogisticsSummary }) {
@@ -134,116 +130,5 @@ function WarehouseCard({ warehouse: w, history, threshold }: { warehouse: Wareho
         </figure>
       )}
     </article>
-  );
-}
-
-const STATUS: Record<ShipmentStatus, { label: string; dot: string; stroke: string }> = {
-  preparing: { label: 'En préparation', dot: 'bg-muted', stroke: 'stroke-muted' },
-  shipped: { label: 'Expédiées', dot: 'bg-info', stroke: 'stroke-info' },
-  delivered: { label: 'Livrées', dot: 'bg-ok', stroke: 'stroke-ok' },
-};
-
-const R = 52; // rayon de l'anneau (viewBox 140 × 140)
-const CIRCUMFERENCE = 2 * Math.PI * R;
-
-/**
- * Camembert des expéditions par statut (tous les entrepôts, ou celui choisi). Cliquer une part ou une ligne de la
- * légende filtre le tableau en dessous ; recliquer enlève le filtre. Les comptes viennent du lake (calcul périodique),
- * le tableau du service Stock (en direct) : ils peuvent différer de quelques expéditions entre deux calculs.
- */
-function ShipmentsDonut({ data, filter, onFilterChange }: { data: LogisticsSummary } & FilterProps) {
-  const counts = shipmentCounts(data.shipments, filter.warehouseId);
-  const total = SHIPMENT_ORDER.reduce((sum, s) => sum + counts[s], 0);
-  const segments = donutSegments(counts, CIRCUMFERENCE);
-  const names = new Map(data.warehouses.map((w) => [w.warehouse_id, w.name]));
-  const nameOf = (id: number) => names.get(id) ?? `Entrepôt ${id}`;
-  const scope = filter.warehouseId === null ? 'tous les entrepôts' : nameOf(filter.warehouseId);
-  const summary = SHIPMENT_ORDER.map((s) => `${counts[s]} ${STATUS[s].label.toLowerCase()}`).join(', ');
-  const choices: { id: number | null; label: string }[] = [
-    { id: null, label: 'Tous les entrepôts' },
-    ...data.shipments.map((r) => ({ id: r.warehouse_id, label: nameOf(r.warehouse_id) })),
-  ];
-
-  const toggleStatus = (s: ShipmentStatus) => onFilterChange({ ...filter, status: filter.status === s ? null : s });
-
-  return (
-    <section className="flex flex-col gap-4 rounded-[22px] border border-line bg-surface p-5">
-      <div className="flex flex-col">
-        <h2 className="m-0 text-[17px] font-bold">Expéditions par statut</h2>
-        <span className="text-xs text-muted">Cliquez un statut ou un entrepôt pour filtrer le tableau des expéditions.</span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-6">
-        <svg viewBox="0 0 140 140" className="size-40 shrink-0" role="img" aria-label={`Expéditions, ${scope} : ${summary}`}>
-          <g transform="rotate(-90 70 70)">
-            <circle cx="70" cy="70" r={R} fill="none" className="stroke-surface-2" strokeWidth="22" />
-            {segments.map((seg) => (
-              <circle
-                key={seg.status}
-                cx="70"
-                cy="70"
-                r={R}
-                fill="none"
-                strokeWidth={filter.status === seg.status ? 26 : 22}
-                strokeDasharray={`${seg.length} ${CIRCUMFERENCE - seg.length}`}
-                strokeDashoffset={-seg.offset}
-                className={`${STATUS[seg.status].stroke} cursor-pointer ${
-                  filter.status && filter.status !== seg.status ? 'opacity-35' : ''
-                }`}
-                onClick={() => toggleStatus(seg.status)}
-              />
-            ))}
-          </g>
-          <text x="70" y="70" textAnchor="middle" dominantBaseline="central" className="fill-ink text-[22px] font-extrabold">
-            {total}
-          </text>
-        </svg>
-
-        <div className="flex min-w-[220px] flex-1 flex-col gap-2">
-          {SHIPMENT_ORDER.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={filter.status === s}
-              onClick={() => toggleStatus(s)}
-              className={`flex min-h-11 items-center justify-between gap-3 rounded-xl border px-3 text-left text-sm ${
-                filter.status === s ? 'border-ink bg-surface-2 font-bold' : 'border-line hover:bg-surface-2'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <span aria-hidden="true" className={`size-3 rounded-full ${STATUS[s].dot}`} />
-                {STATUS[s].label}
-              </span>
-              <span className="tabular-nums">
-                {counts[s]}{' '}
-                <span className="text-xs text-muted">({total ? Math.round((counts[s] / total) * 100) : 0} %)</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Entrepôt">
-        {choices.map(({ id, label }) => (
-          <button
-            key={id ?? 'all'}
-            type="button"
-            aria-pressed={filter.warehouseId === id}
-            onClick={() => onFilterChange({ ...filter, warehouseId: id })}
-            className={`min-h-9 rounded-full border px-3 text-sm ${
-              filter.warehouseId === id ? 'border-ink bg-ink text-surface' : 'border-line hover:bg-surface-2'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {data.data_as_of && (
-        <span className="text-xs text-muted">
-          Comptes du data lake {formatRelative(data.data_as_of)} ; le tableau ci-dessous est en direct.
-        </span>
-      )}
-    </section>
   );
 }

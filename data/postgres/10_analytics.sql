@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS analytics.warehouse_fill (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
+-- Signal de vie du job temps réel, écrit toutes les 15 s même sans événement : l'écran distingue « aucune vente »
+-- (flux actif, rien à compter) de « flux arrêté » (plus de signal). Une ligne par job.
+CREATE TABLE IF NOT EXISTS analytics.stream_heartbeat (
+    job      TEXT        PRIMARY KEY,
+    alive_at TIMESTAMPTZ NOT NULL
+);
+
 -- Moindre privilège : le job Spark écrit (sans DELETE ni création de table), l'API ne fait que lire.
 GRANT USAGE ON SCHEMA analytics TO analytics_svc, dashboard_svc;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA analytics TO analytics_svc;

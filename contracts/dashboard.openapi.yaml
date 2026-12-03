@@ -51,15 +51,15 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
   /dashboard/logistics:
     get:
-      summary: Onglet Logistique — remplissage des entrepôts, historique 24 h et répartition des expéditions
+      summary: Onglet Logistique — remplissage des entrepôts et historique sur 24 h
       description: >
         Rôles : admin, analyst, logistics (comme GET /v1/warehouses dans la matrice du sujet ; pas catalog_manager).
         État courant des entrepôts : job Spark temps réel (Kafka → schéma analytics, quelques secondes), comme les
         alertes de saturation de la vue d'ensemble ; à défaut (flux arrêté), le dernier calcul du lake.
-        Historique 24 h et expéditions par statut : zone consumption du data lake (docs/lake-logistics-tables.md),
-        recalculée par Spark toutes les 10 min ; l'heure en cours de l'historique prend la valeur du flux.
+        Historique 24 h : zone consumption du data lake (docs/lake-logistics-tables.md), recalculée par Spark toutes
+        les 10 min ; l'heure en cours de l'historique prend la valeur du flux.
         Ni flux ni lake : 200 avec status no_data et des listes vides.
-        Les actions sur les expéditions (passer à l'étape suivante) restent sur le service Stock (/v1/shipments).
+        Les expéditions (comptes par statut, liste, passage à l'étape suivante) viennent du service Stock (/v1/shipments).
       operationId: getDashboardLogistics
       responses:
         "200":
@@ -137,7 +137,7 @@ components:
               yesterday: { type: [integer, "null"], description: "null sans historique" }
     LogisticsSummary:
       type: object
-      required: [status, fill_source, live_as_of, data_as_of, near_full_threshold, warehouses, history, shipments]
+      required: [status, fill_source, live_as_of, data_as_of, near_full_threshold, warehouses, history]
       properties:
         status:
           type: string
@@ -180,25 +180,20 @@ components:
               warehouse_id: { type: integer }
               hour: { type: string, format: date-time, description: "Début de l'heure" }
               fill_rate: { type: number, description: "Dernière valeur connue dans cette heure ; pour l'heure en cours, la valeur du flux si fill_source vaut stream" }
-        shipments:
-          type: array
-          description: Expéditions par statut et par entrepôt (état courant), triées par identifiant d'entrepôt
-          items:
-            type: object
-            required: [warehouse_id, preparing, shipped, delivered]
-            properties:
-              warehouse_id: { type: integer }
-              preparing: { type: integer }
-              shipped: { type: integer }
-              delivered: { type: integer }
     Summary:
       type: object
-      required: [data_as_of, today, hourly, stock_alerts, warehouses, comparison]
+      required: [data_as_of, stream_alive_at, today, hourly, stock_alerts, warehouses, comparison]
       properties:
         data_as_of:
           type: [string, "null"]
           format: date-time
-          description: Dernière écriture du flux ; null si le flux n'a encore rien produit
+          description: Dernière écriture de résultats par le flux (donc dernier événement traité) ; null si rien encore
+        stream_alive_at:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            Dernier signal de vie du job temps réel (toutes les 15 s, même sans événement). Ancien de plus de 2 min
+            ou null : flux arrêté. Récent avec un data_as_of ancien : flux actif, simplement aucun événement.
         today:
           type: object
           required: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]

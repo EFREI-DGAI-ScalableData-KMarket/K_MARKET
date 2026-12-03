@@ -15,7 +15,7 @@ export type Shipment = {
 
 /**
  * GET /v1/dashboard/logistics (contrat dashboard.openapi.yaml, schéma LogisticsSummary) : état courant du job Spark
- * temps réel, historique et expéditions calculés par Spark dans le lake.
+ * temps réel, historique sur 24 h calculé par Spark dans le lake.
  */
 export type LogisticsSummary = {
   /** no_data : ni le flux temps réel ni le lake n'ont encore de remplissage */
@@ -24,13 +24,12 @@ export type LogisticsSummary = {
   fill_source: 'stream' | 'lake' | null;
   /** Dernière écriture du flux temps réel */
   live_as_of: string | null;
-  /** Fin du dernier calcul dans le lake (courbes, expéditions) */
+  /** Fin du dernier calcul dans le lake (courbes) */
   data_as_of: string | null;
   near_full_threshold: number;
   warehouses: Warehouse[];
   /** 24 dernières heures, par entrepôt puis par heure croissante */
   history: { warehouse_id: number; hour: string; fill_rate: number }[];
-  shipments: ({ warehouse_id: number } & Record<ShipmentStatus, number>)[];
 };
 
 export type Warehouse = {
@@ -53,7 +52,7 @@ export function useLogistics() {
   });
 }
 
-/** Filtre du tableau des expéditions, partagé avec le camembert de l'onglet Logistique. */
+/** Filtre du tableau des expéditions (entrepôt choisi, carte de statut cliquée). */
 export type ShipmentFilter = { warehouseId: number | null; status: ShipmentStatus | null };
 
 export const SHIPMENTS_PAGE_SIZE = 20;
@@ -66,6 +65,18 @@ export function useShipments(filter: ShipmentFilter, page: number) {
     queryKey: ['logistics', 'shipments', filter, page],
     queryFn: () => http<{ items: Shipment[]; total: number }>(`/v1/shipments?${params}`),
     placeholderData: keepPreviousData,
+    refetchInterval: 15_000,
+  });
+}
+
+/** Nombre d'expéditions d'un statut (toutes si null), pour l'entrepôt choisi : le total de la liste filtrée. */
+export function useShipmentCount(status: ShipmentStatus | null, warehouseId: number | null) {
+  const params = new URLSearchParams({ limit: '1' });
+  if (status) params.set('status', status);
+  if (warehouseId !== null) params.set('warehouse_id', String(warehouseId));
+  return useQuery({
+    queryKey: ['logistics', 'shipments', 'count', status, warehouseId],
+    queryFn: () => http<{ total: number }>(`/v1/shipments?${params}`).then((d) => d.total),
     refetchInterval: 15_000,
   });
 }

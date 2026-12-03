@@ -16,7 +16,7 @@ repo = StockRepository()
 
 SERVICE = Depends(require_roles("service_account", "admin"))                                    # Saga, catalogue
 READ = Depends(require_roles("admin", "logistics", "analyst", "catalog_manager", "service_account"))  # lire le stock
-UPDATE = Depends(require_roles("admin", "logistics", "service_account"))                        # mettre à jour le stock
+UPDATE = Depends(require_roles("admin", "logistics", "service_account"))                        # créer ou ajuster une ligne de stock
 WAREHOUSES = Depends(require_roles("admin", "logistics", "analyst"))                            # GET /warehouses
 SHIPMENTS_READ = Depends(require_roles("admin", "logistics", "analyst"))
 LOGISTICS = Depends(require_roles("admin", "logistics"))                                        # faire avancer une expédition
@@ -24,7 +24,7 @@ SHIPMENT_CREATE = Depends(require_roles("admin", "logistics", "service_account")
 WAREHOUSE_NAMES = Depends(require_roles("admin", "logistics", "analyst", "catalog_manager"))    # id + nom seulement
 
 # - STOCK
-@router.post("/stock", status_code=201, response_model=StockItem, dependencies=[SERVICE])
+@router.post("/stock", status_code=201, response_model=StockItem, dependencies=[UPDATE])
 def create_stock(body: StockCreate):
     return repo.create_initial_stock(body.product_id, body.warehouse_id, body.quantity)
 

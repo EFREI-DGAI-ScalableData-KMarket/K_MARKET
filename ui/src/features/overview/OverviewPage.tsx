@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react';
 import { formatCents, formatRelative } from '../../lib/format';
 import { Badge, Button, Notice, fieldClass } from '../../ui/ui';
-import { useActiveProductCount, useProductsByIds } from '../catalog/api';
+import { useProductsByIds } from '../catalog/api';
 import { CATEGORY_LABELS } from '../catalog/categories';
 import { useLowStock, useWarehouseNames } from '../stock/api';
 import { LOW_STOCK_THRESHOLD, stockLevel } from '../stock/levels';
 import { STALE_AFTER_MS, useDashboardSummary, type DashboardSummary } from './api';
 import { KpiDetailPanel } from './KpiDetailPanel';
-import { deltaTone, formatDelta, type CardId } from './kpis';
+import { StockAlertItem } from './StockAlertItem';
+import { comparisonText, type CardId } from './kpis';
+import { useOutOfStock } from './stockout';
 
-const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' });
+const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' }); // « 07 h » (axe du graphique)
+const PARIS_HOUR = new Intl.DateTimeFormat('fr-FR', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' });
+/** Heure de Paris en nombre (7), sans le « h » que le format français ajoute déjà (« 07 h »). */
+const parisHour = (iso: string) => Number(PARIS_HOUR.formatToParts(new Date(iso)).find((p) => p.type === 'hour')?.value);
 const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
 const pct = (rate: number) => `${(rate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 
@@ -23,7 +28,7 @@ export function OverviewPage() {
     <section className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h1 className="m-0 text-[28px] font-extrabold tracking-tight">Aujourd'hui, {today}</h1>
-        <Freshness dataAsOf={summary.data?.data_as_of} />
+        <Freshness summary={summary.data} />
       </div>
       {summary.error && <Notice tone="bad">{summary.error.message}</Notice>}
       <Kpis today={summary.data?.today} comparison={summary.data?.comparison} open={open} onToggle={toggle} />
@@ -47,19 +52,28 @@ function useNow(intervalMs: number) {
   return now;
 }
 
-/** Âge des données du flux temps réel ; avertissement si le job Spark n'écrit plus. */
-function Freshness({ dataAsOf }: { dataAsOf: string | null | undefined }) {
+/**
+ * État du flux temps réel. Le signal de vie (toutes les 15 s) dit si le job tourne ; data_as_of dit quand il a
+ * traité son dernier événement. Sans achat, le flux reste actif : seul l'arrêt du job déclenche l'avertissement.
+ */
+function Freshness({ summary }: { summary?: DashboardSummary }) {
   const now = useNow(5000);
-  if (dataAsOf === undefined) return null;
-  if (dataAsOf === null) return <Notice tone="neutral">Le flux temps réel n'a encore produit aucun chiffre aujourd'hui.</Notice>;
-  if (now - new Date(dataAsOf).getTime() > STALE_AFTER_MS) {
+  if (!summary) return null;
+  const { stream_alive_at: aliveAt, data_as_of: dataAsOf } = summary;
+  if (aliveAt === null || now - new Date(aliveAt).getTime() > STALE_AFTER_MS) {
     return (
       <Notice tone="warn">
-        Flux temps réel interrompu : dernière mise à jour {formatRelative(dataAsOf, now)}. Les chiffres et les alertes ne sont plus à jour.
+        Flux temps réel arrêté{aliveAt ? ` : dernier signal ${formatRelative(aliveAt, now)}` : ''}. Les chiffres et les alertes ne
+        sont plus à jour.
       </Notice>
     );
   }
-  return <span className="text-xs text-muted">Flux temps réel (Kafka → Spark) · mis à jour {formatRelative(dataAsOf, now)}</span>;
+  return (
+    <span className="text-xs text-muted">
+      Flux temps réel actif (Kafka → Spark) ·{' '}
+      {dataAsOf ? `dernier événement ${formatRelative(dataAsOf, now)}` : "aucun événement reçu pour l'instant"}
+    </span>
+  );
 }
 
 /**
@@ -97,7 +111,7 @@ function Kpis({
       <Kpi
         label="Panier moyen"
         value={!today ? '…' : today.average_basket_cents === null ? '—' : formatCents(today.average_basket_cents)}
-        hint="Chiffre d'affaires ÷ commandes payées"
+        hint="Par commande payée, depuis minuit"
         delta={<Delta comparison={comparison} kpi="average_basket_cents" />}
         {...card('average_basket_cents')}
       />
@@ -108,21 +122,22 @@ function Kpis({
 
 const DELTA_TONE = { ok: 'text-ok', bad: 'text-bad', neutral: 'text-muted' } as const;
 
-/** « +8,1 % vs hier (0 h – 14 h) » : mêmes heures pleines des deux jours (docs/kpi-definitions.md, R5). */
+/**
+ * Comparaison avec la veille sur les mêmes heures pleines (docs/kpi-definitions.md, R5) : « +8,1 % vs hier de 0 h à
+ * 7 h (hier : 149) », ou la valeur d'hier seule quand un pourcentage n'a pas de sens (hier à 0).
+ */
 function Delta({ comparison, kpi }: { comparison?: DashboardSummary['comparison']; kpi: 'orders' | 'revenue_cents' | 'average_basket_cents' }) {
   if (!comparison) return null;
   if (comparison.status === 'too_early') return <span className="text-xs text-muted">Comparaison avec hier à partir de 1 h</span>;
   if (comparison.status === 'no_history' || !comparison.kpis || !comparison.until) {
     return <span className="text-xs text-muted">Hier : pas encore dans le data lake</span>;
   }
-  const c = comparison.kpis[kpi];
-  const delta = formatDelta(c);
-  const until = HOUR.format(new Date(comparison.until));
-  if (delta === null) return <span className="text-xs text-muted">Hier : aucune donnée sur 0 h – {until} h</span>;
+  const line = comparisonText(kpi, comparison.kpis[kpi], parisHour(comparison.until));
+  if (!line) return null;
   return (
     <span className="text-xs">
-      <span className={`font-bold ${DELTA_TONE[deltaTone(c)]}`}>{delta}</span>
-      <span className="text-muted"> vs hier (0 h – {until} h)</span>
+      {line.delta && <span className={`font-bold ${DELTA_TONE[line.tone]}`}>{line.delta}</span>}
+      <span className="text-muted">{line.text}</span>
     </span>
   );
 }
@@ -194,28 +209,19 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
         <h2 className="m-0 text-[17px] font-bold">Alertes en direct</h2>
         <span className={`text-sm font-semibold ${count ? 'text-bad' : 'text-muted'}`}>{count ? `${count} en cours` : 'Aucune'}</span>
       </div>
+      <p className="m-0 text-xs text-muted">
+        Une rupture proche disparaît quand le produit ne se vend plus depuis 5 min ou que son stock tient de nouveau plus de 30 min ;
+        une saturation, quand l'entrepôt repasse sous 90 %. Réévaluées chaque minute.
+      </p>
       {!summary ? (
         <p className="m-0 text-muted">Chargement…</p>
       ) : count === 0 ? (
         <p className="m-0 text-sm text-muted">Aucune rupture proche ni entrepôt au-dessus de 90 %.</p>
       ) : (
         <ul className="m-0 flex max-h-[300px] list-none flex-col gap-2 overflow-y-auto p-0">
-          {alerts.map((a) => {
-            const p = byId.get(a.product_id);
-            return (
-              <li key={`p${a.product_id}`} className="flex items-center gap-3 rounded-2xl bg-bad-bg px-4 py-3">
-                {p?.image_url && <img src={p.image_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-semibold">{p?.name ?? `Produit #${a.product_id}`}</span>
-                  <span className="text-xs text-muted">
-                    Rupture proche · {plural(a.remaining_units, 'unité')} · {a.units_per_minute.toLocaleString('fr-FR')} vendues/min · depuis{' '}
-                    {formatRelative(a.raised_at).replace('il y a ', '')}
-                  </span>
-                </div>
-                <Badge tone="bad">{a.remaining_units === 0 ? 'Rupture' : `≈ ${Math.max(1, Math.round(a.minutes_left))} min`}</Badge>
-              </li>
-            );
-          })}
+          {alerts.map((a) => (
+            <StockAlertItem key={`p${a.product_id}`} alert={a} product={byId.get(a.product_id)} />
+          ))}
           {saturated.map((w) => (
             <li key={`w${w.warehouse_id}`} className="flex items-center gap-3 rounded-2xl bg-warn-bg px-4 py-3">
               <div className="flex min-w-0 flex-1 flex-col">
@@ -234,32 +240,22 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
   );
 }
 
-/**
- * Taux de rupture = produits actifs dont le stock total (tous entrepôts) vaut 0 ÷ produits actifs.
- * Les archivés sont exclus des deux côtés : ils ne sont plus en vente. Ex. 1 / 288 = 0,35 % → « 0,3 % ».
- * Un produit actif sans aucune ligne de stock n'est pas compté : /stock/low ne connaît que les lignes existantes.
- */
+/** Taux de rupture = produits en vente sans aucune unité ÷ produits en vente (voir useOutOfStock). */
 function StockoutKpi({ selected, onClick }: { selected: boolean; onClick: () => void }) {
-  const active = useActiveProductCount();
-  const zero = useLowStock(0, 200);
-  const zeroIds = zero.data?.map((s) => s.product_id) ?? [];
-  const products = useProductsByIds(zeroIds);
-  const out = products.data?.filter((p) => p.status === 'active').length ?? 0;
-
-  const error = active.error ?? zero.error ?? products.error;
-  const loading = active.isPending || zero.isPending || (zeroIds.length > 0 && products.isPending);
+  const { activeCount, out, error, loading } = useOutOfStock();
   if (error) return <Kpi label="Taux de rupture" value="—" hint={error.message} selected={selected} onClick={onClick} />;
-  if (loading || active.data === undefined) {
+  if (loading || activeCount === undefined) {
     return <Kpi label="Taux de rupture" value="…" hint="Calcul en cours" selected={selected} onClick={onClick} />;
   }
 
-  const rate = active.data ? (out / active.data) * 100 : 0;
+  const n = out.length;
+  const rate = activeCount ? (n / activeCount) * 100 : 0;
   return (
     <Kpi
       label="Taux de rupture"
       value={`${rate.toFixed(1).replace('.', ',')} %`}
-      hint={`${out} produit${out > 1 ? 's' : ''} sur ${active.data} en vente ${out > 1 ? "n'ont" : "n'a"} plus de stock`}
-      warn={out > 0}
+      hint={`${n} produit${n > 1 ? 's' : ''} sur ${activeCount} en vente ${n > 1 ? "n'ont" : "n'a"} plus de stock`}
+      warn={n > 0}
       selected={selected}
       onClick={onClick}
     />

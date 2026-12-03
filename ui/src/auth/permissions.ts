@@ -55,7 +55,7 @@ export type Permission = keyof typeof RULES;
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   'catalog.write': 'Créer, modifier, archiver un produit',
-  'stock.update': 'Ajuster le stock',
+  'stock.update': 'Ajuster le stock, ajouter un produit dans un entrepôt',
   'warehouses.read': 'Voir le remplissage des entrepôts',
   'shipments.read': 'Voir les expéditions',
   'shipments.update': 'Faire avancer une expédition',

@@ -1,5 +1,5 @@
-"""Onglet Logistique : état courant lu dans le flux (Postgres), historique et expéditions lus dans le lake
-(voir app/logistics.py). Les trois tables du lake sont lues en parallèle : chacune demande plusieurs allers-retours
+"""Onglet Logistique : état courant lu dans le flux (Postgres), historique lu dans le lake
+(voir app/logistics.py). Les deux tables du lake sont lues en parallèle : chacune demande plusieurs allers-retours
 à MinIO (journal Delta puis fichiers Parquet)."""
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +16,7 @@ SELECT warehouse_id, used_units, capacity_units, fill_rate, near_full, measured_
 FROM analytics.warehouse_fill
 ORDER BY warehouse_id
 """
-_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="lake")
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lake")
 
 
 def _live_fill() -> list[dict] | None:
@@ -37,7 +37,5 @@ def summary() -> dict:
                          "fill_rate", "status", "measured_at", "computed_at"])
     hourly = _pool.submit(lake.consumption, "warehouse_fill_hourly",
                           ["day", "hour", "warehouse_id", "fill_rate", "computed_at"], [("day", ">=", since)])
-    shipments = _pool.submit(lake.consumption, "shipments_by_status",
-                             ["warehouse_id", "status", "shipments", "computed_at"])
     live = _live_fill()
-    return logistics.build(live, fill.result(), hourly.result(), shipments.result(), now)
+    return logistics.build(live, fill.result(), hourly.result(), now)

@@ -3,6 +3,7 @@ import { getRoles } from '../../auth/auth';
 import { can, reservedTo } from '../../auth/permissions';
 import { Badge, Button, Notice } from '../../ui/ui';
 import { Locked } from '../../ui/Locked';
+import { AddStockDialog } from '../stock/AddStockDialog';
 import { AdjustStockDialog } from '../stock/AdjustStockDialog';
 import { useProductStock, type StockItem } from '../stock/api';
 import { stockLevel } from '../stock/levels';
@@ -24,17 +25,38 @@ const DATE_TIME = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeSty
 
 /**
  * Stock du produit entrepôt par entrepôt (le total des cartes est la somme de ces lignes).
- * admin et logistics peuvent ajuster chaque ligne (PUT /stock/{produit}/warehouses/{entrepôt}) ;
- * pour les autres rôles, le bouton reste visible mais grisé (D9).
+ * admin et logistics peuvent ajuster chaque ligne (PUT /stock/{produit}/warehouses/{entrepôt}) et ajouter le produit
+ * dans un autre entrepôt (POST /stock) ; pour les autres rôles, les boutons restent visibles mais grisés (D9).
  */
 export function StockByWarehouse({ productId }: { productId: number }) {
   const stock = useProductStock(productId);
   const canAdjust = can(getRoles(), 'stock.update');
   const [adjusting, setAdjusting] = useState<StockItem | null>(null);
+  const [adding, setAdding] = useState(false);
 
   if (stock.isPending) return <p className="m-0 text-sm text-muted">Chargement du stock…</p>;
   if (stock.error) return <Notice tone="warn">Stock indisponible : {stock.error.message}</Notice>;
-  if (stock.data === null) return <p className="m-0 text-sm text-muted">Aucune ligne de stock pour ce produit.</p>;
+
+  const addButton = (
+    <Locked locked={!canAdjust} reason={reservedTo('stock.update')}>
+      <Button className="min-h-9 self-start px-3 text-sm" disabled={!canAdjust} onClick={() => setAdding(true)}>
+        + Ajouter dans un entrepôt
+      </Button>
+    </Locked>
+  );
+  const addDialog = adding && (
+    <AddStockDialog productId={productId} existing={stock.data?.by_warehouse.map((w) => w.warehouse_id) ?? []} onClose={() => setAdding(false)} />
+  );
+
+  if (stock.data === null) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="m-0 text-sm text-muted">Aucune ligne de stock pour ce produit.</p>
+        {addButton}
+        {addDialog}
+      </div>
+    );
+  }
 
   const { total_quantity, by_warehouse } = stock.data;
   const level = stockLevel(total_quantity);
@@ -80,6 +102,8 @@ export function StockByWarehouse({ productId }: { productId: number }) {
         </table>
       </div>
       {lastUpdate && <span className="text-xs text-muted">Dernière mise à jour : {DATE_TIME.format(new Date(lastUpdate))}</span>}
+      {addButton}
+      {addDialog}
       {adjusting && <AdjustStockDialog item={{ ...adjusting, product_id: productId }} onClose={() => setAdjusting(null)} />}
     </div>
   );

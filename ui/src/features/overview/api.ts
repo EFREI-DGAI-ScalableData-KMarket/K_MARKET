@@ -11,7 +11,10 @@ export type KpiComparison = { today: number | null; yesterday: number | null; ch
 
 /** Contrat : contracts/dashboard.openapi.yaml (GET /v1/dashboard/summary, service dashboard). */
 export type DashboardSummary = {
+  /** Dernier événement traité par le flux */
   data_as_of: string | null;
+  /** Dernier signal de vie du job (toutes les 15 s, même sans événement) */
+  stream_alive_at: string | null;
   today: {
     orders: number;
     orders_paid: number;
@@ -54,7 +57,7 @@ export type KpiDetail = {
   hours: { hour: number; today: number | null; yesterday: number | null }[];
 };
 
-/** Le job écrit à chaque lot (quelques secondes) : sans écriture depuis 2 min, le flux est considéré comme arrêté. */
+/** Le job envoie un signal de vie toutes les 15 s : sans signal depuis 2 min, le flux est considéré comme arrêté. */
 export const STALE_AFTER_MS = 2 * 60_000;
 
 export function useDashboardSummary() {
