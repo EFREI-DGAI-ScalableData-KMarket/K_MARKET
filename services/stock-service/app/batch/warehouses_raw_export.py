@@ -8,15 +8,16 @@ Chemins (même forme que les autres exports) :
   raw/inventory/warehouses/snapshot_date=AAAA-MM-JJ/run_<run_id>.jsonl
   raw/inventory/_manifests/snapshot_date=AAAA-MM-JJ/run_<run_id>.json
 
-Lancement : au démarrage du service puis toutes les WAREHOUSES_EXPORT_INTERVAL_SECONDS (10 min par
-défaut) si BATCH_EXPORT_ENABLED=true ; à la main : make lake-export-warehouses.
+Lancement, si BATCH_EXPORT_ENABLED=true : au démarrage du service (le lake a tout de suite les capacités),
+puis chaque nuit à WAREHOUSES_EXPORT_HOUR_UTC h (2 par défaut), comme les exports des commandes et du catalogue :
+un entrepôt change rarement de nom ou de capacité. À la main : make lake-export-warehouses.
 """
 import io
 import json
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 from minio import Minio
@@ -27,7 +28,16 @@ from app.core.config import settings
 log = logging.getLogger("warehouses-raw-export")
 
 BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
-INTERVAL_SECONDS = int(os.getenv("WAREHOUSES_EXPORT_INTERVAL_SECONDS", "600"))
+EXPORT_HOUR_UTC = int(os.getenv("WAREHOUSES_EXPORT_HOUR_UTC", "2"))
+RETRY_SECONDS = 600                     # export raté (MinIO pas lancé) : nouvel essai 10 min plus tard
+
+
+def seconds_until_next_run(now: datetime, hour: int = EXPORT_HOUR_UTC) -> float:
+    """Secondes jusqu'au prochain hour:00 UTC (demain si l'heure est passée ou atteinte)."""
+    nxt = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if nxt <= now:
+        nxt += timedelta(days=1)
+    return (nxt - now).total_seconds()
 
 
 def _minio() -> Minio:
@@ -68,9 +78,11 @@ def _loop(stop: threading.Event) -> None:
     while not stop.is_set():
         try:
             export_warehouses()
+            wait = seconds_until_next_run(datetime.now(timezone.utc))
         except Exception as e:          # MinIO pas lancé (make up sans le lake) : on réessaiera
             log.warning("export des entrepôts impossible : %s", e)
-        stop.wait(INTERVAL_SECONDS)
+            wait = RETRY_SECONDS
+        stop.wait(wait)
 
 
 def start() -> threading.Event | None:
@@ -79,7 +91,7 @@ def start() -> threading.Event | None:
         return None
     stop = threading.Event()
     threading.Thread(target=_loop, args=(stop,), name="warehouses-raw-export", daemon=True).start()
-    log.info("export des entrepôts vers raw : toutes les %d s", INTERVAL_SECONDS)
+    log.info("export des entrepôts vers raw : au démarrage puis chaque nuit à %d h UTC", EXPORT_HOUR_UTC)
     return stop
 
 

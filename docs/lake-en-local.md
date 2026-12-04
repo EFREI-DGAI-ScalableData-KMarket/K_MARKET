@@ -47,7 +47,7 @@ make mc-ls                               # raw/kafka/topic=…/event_date=…/pa
 make jobs-logs                           # en cas de doute : journaux des jobs (Ctrl+C n'arrête que l'affichage)
 ```
 
-**Entrepôts (nom, capacité)** — exportés par stock-service au démarrage puis toutes les 10 min ;
+**Entrepôts (nom, capacité)** — exportés par stock-service au démarrage puis chaque nuit à 2 h UTC ;
 tout de suite : `make lake-export-warehouses` (→ `raw/inventory/warehouses/…`).
 
 ## 4. raw → staging → curated → consumption (Delta)

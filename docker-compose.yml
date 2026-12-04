@@ -94,9 +94,9 @@ services:
       OTEL_PYTHON_LOG_CORRELATION: "true"
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
       # Export des entrepôts vers raw/inventory/warehouses (pipeline logistique du lake), au démarrage
-      # puis toutes les 10 min. Sans MinIO (make up), l'export échoue sans gêner le service.
+      # puis chaque nuit à 2 h UTC. Sans MinIO (make up), l'export échoue sans gêner le service (nouvel essai 10 min après).
       BATCH_EXPORT_ENABLED: "true"
-      WAREHOUSES_EXPORT_INTERVAL_SECONDS: "600"
+      WAREHOUSES_EXPORT_HOUR_UTC: "2"
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
@@ -162,7 +162,8 @@ services:
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
       # Batch export to MinIO (Data Lake Raw zone)
       BATCH_EXPORT_ENABLED: "true"
-      BATCH_EXPORT_CRON: "*/10 * * * *"
+      # Chaque nuit à 2 h (UTC), comme l'export des commandes. Tout de suite : make lake-export-catalog.
+      BATCH_EXPORT_CRON: ${CATALOG_EXPORT_CRON:-0 2 * * *}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}

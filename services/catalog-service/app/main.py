@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):
     """Startup/shutdown lifecycle."""
     # Start scheduler if export is enabled
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() == "true":
-        cron_expr = os.getenv("BATCH_EXPORT_CRON", "*/10 * * * *")  # Every 10 mins
+        cron_expr = os.getenv("BATCH_EXPORT_CRON", "0 2 * * *")  # chaque nuit à 2 h UTC
         try:
             parts = cron_expr.split()
             if len(parts) == 5:

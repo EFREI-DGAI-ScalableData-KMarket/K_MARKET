@@ -17,7 +17,7 @@ Tables écrites par `data-pipeline/batch/logistics_pipeline.py` (`make lake-logi
 |---|---|---|
 | Mouvements de stock | Kafka `inventory.stock-changed`, événements `stock_changed` (`product_id`, `warehouse_id`, `quantity` = quantité après le mouvement, `reason`, `occurred_at`, `event_id`). Le stock de départ de **chaque produit dans chaque entrepôt** est publié par le seed (`reason` = `initial`), comme stock-service le fait à la création d'un produit. Ignorer les événements `warehouse_snapshot` (total par entrepôt, pour le job temps réel) | `raw/kafka/` (`make raw-ingest`) |
 | Expéditions | Kafka `inventory.shipment-status-changed` (`shipment_id`, `order_id`, `warehouse_id`, `status`, `previous_status`, `occurred_at`, `event_id`). Le seed publie le statut courant de chacune de ses expéditions, daté de sa dernière étape | `raw/kafka/` (`make raw-ingest`) |
-| Entrepôts (nom, capacité) | Table `inventory.warehouses` | `raw/inventory/warehouses/snapshot_date=…/run_….jsonl`, exporté par stock-service au démarrage puis toutes les 10 min (`make lake-export-warehouses` pour le faire tout de suite) ; le pipeline lit le dernier export |
+| Entrepôts (nom, capacité) | Table `inventory.warehouses` | `raw/inventory/warehouses/snapshot_date=…/run_….jsonl`, exporté par stock-service au démarrage puis chaque nuit à 2 h UTC (`make lake-export-warehouses` pour le faire tout de suite) ; le pipeline lit le dernier export |
 
 ## Zone raw : les événements Kafka (`spark/streaming/raw_ingest.py`)
 
