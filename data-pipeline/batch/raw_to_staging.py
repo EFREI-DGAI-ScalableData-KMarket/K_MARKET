@@ -33,10 +33,9 @@ BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
 ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
 ACCESS_KEY = os.environ["MINIO_ACCESS_KEY"]
 SECRET_KEY = os.environ["MINIO_SECRET_KEY"]
-PSEUDONYMIZATION_SECRET = os.environ.get(
-    "PSEUDONYMIZATION_SECRET",
-    "kmarket-default-pseudo-secret-change-in-production"
-)
+# Pas de valeur par défaut : un secret écrit dans le dépôt rendrait les emails pseudonymisés recalculables
+# par n'importe qui (HMAC d'un email connu). Absent du .env : le job s'arrête ici.
+PSEUDONYMIZATION_SECRET = os.environ["PSEUDONYMIZATION_SECRET"]
 
 ROOT = f"s3a://{BUCKET}"
 
