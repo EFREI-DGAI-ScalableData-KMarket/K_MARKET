@@ -10,6 +10,7 @@ from strawberry.schema.config import StrawberryConfig
 from strawberry.types import Info
 
 from app.core.errors import gql_error
+from app.core.metrics import OperationMetrics
 from app.core.security import WRITE_ROLES, require_roles, sees_archived
 from app.schemas.types import (
     InitialStock, Product, ProductFilter, ProductInput, ProductPage, ProductStatus, ProductUpdateInput, to_product,
@@ -141,4 +142,5 @@ class CatalogSchema(strawberry.Schema):
             super().process_errors(unexpected, execution_context)
 
 
-schema = CatalogSchema(query=Query, mutation=Mutation, config=StrawberryConfig(auto_camel_case=False))
+schema = CatalogSchema(query=Query, mutation=Mutation, config=StrawberryConfig(auto_camel_case=False),
+                       extensions=[OperationMetrics])
