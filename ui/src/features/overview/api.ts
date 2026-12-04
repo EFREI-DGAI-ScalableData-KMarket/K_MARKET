@@ -67,12 +67,12 @@ export function useDashboardSummary() {
     refetchInterval: 10_000,
   });
 }
-/** Détail d'un KPI, chargé seulement quand son panneau est ouvert. */
+/** Détail d'un KPI, chargé seulement quand son panneau est ouvert ; même rythme que les cartes (10 s). */
 export function useKpiDetail(kpi: KpiName | null) {
   return useQuery({
     queryKey: ['dashboard', 'kpi', kpi],
     queryFn: () => http<KpiDetail>(`/v1/dashboard/kpi/${kpi}`),
     enabled: kpi !== null,
-    refetchInterval: 30_000,
+    refetchInterval: 10_000,
   });
 }

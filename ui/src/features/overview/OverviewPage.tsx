@@ -6,9 +6,9 @@ import { CATEGORY_LABELS } from '../catalog/categories';
 import { useLowStock, useWarehouseNames } from '../stock/api';
 import { LOW_STOCK_THRESHOLD, stockLevel } from '../stock/levels';
 import { STALE_AFTER_MS, useDashboardSummary, type DashboardSummary } from './api';
-import { KpiDetailPanel } from './KpiDetailPanel';
+import { KpiDetailPanel, LOW_STOCK_ID } from './KpiDetailPanel';
 import { StockAlertItem } from './StockAlertItem';
-import { comparisonText, type CardId } from './kpis';
+import { comparisonNote, comparisonText, type CardId } from './kpis';
 import { useOutOfStock } from './stockout';
 
 const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' }); // « 07 h » (axe du graphique)
@@ -32,7 +32,8 @@ export function OverviewPage() {
       </div>
       {summary.error && <Notice tone="bad">{summary.error.message}</Notice>}
       <Kpis today={summary.data?.today} comparison={summary.data?.comparison} open={open} onToggle={toggle} />
-      {open && <KpiDetailPanel card={open} onClose={() => setOpen(null)} />}
+      <ComparisonNote comparison={summary.data?.comparison} />
+      {open && <KpiDetailPanel card={open} live={summary.data?.today} onClose={() => setOpen(null)} />}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[3fr_2fr]">
         <HourlyChart hourly={summary.data?.hourly} />
         <LiveAlerts summary={summary.data} />
@@ -118,6 +119,12 @@ function Kpis({
       <StockoutKpi {...card('stockout')} />
     </section>
   );
+}
+
+/** Une seule phrase pour les trois cartes : jusqu'où va la comparaison, et quand l'heure en cours y entrera. */
+function ComparisonNote({ comparison }: { comparison?: DashboardSummary['comparison'] }) {
+  if (comparison?.status !== 'ok' || !comparison.until) return null;
+  return <p className="-mt-2 m-0 text-xs text-muted">{comparisonNote(parisHour(comparison.until))}</p>;
 }
 
 const DELTA_TONE = { ok: 'text-ok', bad: 'text-bad', neutral: 'text-muted' } as const;
@@ -331,7 +338,7 @@ function LowStock() {
   const isDefault = range.min === 0 && range.max === LOW_STOCK_THRESHOLD;
 
   return (
-    <section className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-5">
+    <section id={LOW_STOCK_ID} className="flex scroll-mt-4 flex-col gap-3 rounded-[22px] border border-line bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col">
           <h2 className="m-0 text-[17px] font-bold">{isDefault ? 'Ruptures et stocks bas' : `Stock entre ${range.min} et ${range.max}`}</h2>

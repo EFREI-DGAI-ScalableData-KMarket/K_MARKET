@@ -10,6 +10,8 @@ const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word
 /**
  * Une rupture proche levée par le job temps réel : le stock tiendrait moins de 30 min au rythme de vente des
  * 5 dernières minutes. Vue d'ensemble et Logistique ; onClick (facultatif) rend la ligne cliquable.
+ * Le contour de survol est dessiné à l'intérieur (ring-inset) : la liste qui contient la ligne défile
+ * (overflow-y-auto) et couperait un contour dessiné à l'extérieur.
  */
 export function StockAlertItem({ alert: a, product: p, onClick }: { alert: StockAlert; product?: ProductSummary; onClick?: () => void }) {
   const body = (
@@ -29,7 +31,7 @@ export function StockAlertItem({ alert: a, product: p, onClick }: { alert: Stock
   return (
     <li>
       {onClick ? (
-        <button type="button" onClick={onClick} className={`${cls} cursor-pointer font-[inherit] text-ink hover:ring-2 hover:ring-bad`}>
+        <button type="button" onClick={onClick} className={`${cls} cursor-pointer font-[inherit] text-ink hover:ring-2 hover:ring-bad hover:ring-inset`}>
           {body}
         </button>
       ) : (

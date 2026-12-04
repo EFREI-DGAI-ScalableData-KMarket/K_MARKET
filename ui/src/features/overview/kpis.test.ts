@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comparisonText, cumulative, cumulativeBasket, deltaTone, formatDelta, formatKpi } from './kpis';
+import { comparisonNote, comparisonText, cumulative, deltaTone, endOnLiveValue, formatDelta, formatKpi, hourlyBasket } from './kpis';
 
 const c = (change_pct: number | null) => ({ today: 1, yesterday: 1, change_pct });
 
@@ -49,23 +49,43 @@ describe('comparisonText', () => {
     expect(nbsp(r?.text)).toBe('Hier de 0 h à 7 h : 0,00 €');
   });
 
-  it('panier moyen sans commande payée hier', () => {
+  it('panier moyen sans commande payée hier : la phrase nomme bien hier', () => {
     expect(comparisonText('average_basket_cents', { today: 4474, yesterday: null, change_pct: null }, 7)?.text).toBe(
-      'Hier de 0 h à 7 h : aucune commande payée',
+      'Pas de commande payée hier de 0 h à 7 h',
     );
   });
 });
 
-describe('cumulative et cumulativeBasket', () => {
+describe('comparisonNote', () => {
+  it("dit quand l'heure en cours sera comptée", () => {
+    expect(comparisonNote(11)).toBe(
+      "Écarts avec hier calculés sur les heures terminées, de 0 h à 11 h : l'activité depuis 11 h y entrera à 12 h.",
+    );
+    expect(comparisonNote(23)).toContain('à minuit');
+  });
+});
+
+describe('cumulative, hourlyBasket et endOnLiveValue', () => {
   const h = (hour: number, today: number | null, yesterday: number | null) => ({ hour, today, yesterday });
 
   it('cumule, et garde null pour les heures à venir', () => {
     expect(cumulative([h(0, 1, 2), h(1, 0, 3), h(2, null, 1)])).toEqual([h(0, 1, 2), h(1, 1, 5), h(2, null, 6)]);
   });
 
-  it('panier = CA cumulé ÷ payées cumulées, null sans commande payée', () => {
-    const revenue = [h(0, 0, 1000), h(1, 3000, 0), h(2, 1000, 2000)];
-    const paid = [h(0, 0, 1), h(1, 1, 0), h(2, 1, 1)];
-    expect(cumulativeBasket(revenue, paid)).toEqual([h(0, null, 1000), h(1, 3000, 1000), h(2, 2000, 1500)]);
+  it("panier de l'heure = CA de l'heure ÷ payées de l'heure, null sans commande payée", () => {
+    const revenue = [h(0, 0, 1000), h(1, 3000, 0), h(2, 1000, 2000), h(3, null, 900)];
+    const paid = [h(0, 0, 1), h(1, 1, 0), h(2, 3, 1), h(3, null, 2)];
+    expect(hourlyBasket(revenue, paid)).toEqual([
+      { ...h(0, null, 1000), todayPaid: 0, yesterdayPaid: 1 },
+      { ...h(1, 3000, null), todayPaid: 1, yesterdayPaid: 0 },
+      { ...h(2, 333, 2000), todayPaid: 3, yesterdayPaid: 1 },
+      { ...h(3, null, 450), todayPaid: null, yesterdayPaid: 2 },
+    ]);
+  });
+
+  it("le dernier point d'aujourd'hui prend la valeur de la carte", () => {
+    expect(endOnLiveValue([h(0, 5, 1), h(1, 8, 2), h(2, null, 3)], 10)).toEqual([h(0, 5, 1), h(1, 10, 2), h(2, null, 3)]);
+    expect(endOnLiveValue([h(0, null, 1)], 10)).toEqual([h(0, null, 1)]);
+    expect(endOnLiveValue([h(0, 5, 1)], undefined)).toEqual([h(0, 5, 1)]);
   });
 });

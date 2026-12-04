@@ -12,7 +12,7 @@ export const DEFINITIONS: Record<CardId, { title: string; definition: string; so
   orders: {
     title: 'Commandes du jour',
     definition: 'Toutes les commandes passées depuis minuit, y compris celles dont le paiement a échoué.',
-    source: "Aujourd'hui : en direct, quelques secondes après chaque commande. Hier : historique du data lake, recalculé toutes les 10 minutes.",
+    source: "Aujourd'hui : en direct, quelques secondes après chaque commande. Hier : historique du data lake, recalculé chaque nuit.",
   },
   revenue_cents: {
     title: "Chiffre d'affaires",
@@ -21,13 +21,15 @@ export const DEFINITIONS: Record<CardId, { title: string; definition: string; so
   },
   average_basket_cents: {
     title: 'Panier moyen',
-    definition: "Montant moyen d'une commande payée aujourd'hui.",
-    source: "Chiffre d'affaires divisé par le nombre de commandes payées depuis minuit. La courbe montre cette moyenne heure après heure.",
+    definition:
+      "Ce qu'un client dépense en moyenne par commande payée. Avec le nombre de commandes payées, il explique le chiffre d'affaires : CA = commandes payées × panier moyen.",
+    source:
+      "Barres : le panier moyen de chaque heure (CA de l'heure ÷ commandes payées de l'heure), aujourd'hui et hier. Ligne : la moyenne depuis minuit, le chiffre de la carte.",
   },
   stockout: {
     title: 'Taux de rupture',
     definition: "Part des produits en vente qui n'ont plus aucune unité, tous entrepôts confondus.",
-    source: "État à l'instant, lu dans les services Stock et Catalogue : il n'y a pas d'historique, donc pas de comparaison avec hier.",
+    source: "État à l'instant, lu dans les services Stock et Catalogue : pas d'historique, donc pas de comparaison avec hier.",
   },
 };
 
@@ -55,6 +57,7 @@ export function deltaTone(c: KpiComparison | undefined): 'ok' | 'bad' | 'neutral
  * Ligne de comparaison sous une carte, sur les heures pleines terminées des deux jours (R5) :
  * l'écart en pourcentage quand hier a une valeur, sinon la valeur d'hier telle quelle (0 commande n'est pas
  * « aucune donnée »). until : heure locale de fin de la période (7 pour « de 0 h à 7 h »).
+ * Chaque texte dit de quel jour il parle : « hier » est toujours nommé.
  */
 export function comparisonText(
   kpi: KpiName,
@@ -65,8 +68,18 @@ export function comparisonText(
   const period = `de 0 h à ${until} h`;
   const delta = formatDelta(c);
   if (delta !== null) return { delta, tone: deltaTone(c), text: ` vs hier ${period} (hier : ${formatKpi(kpi, c.yesterday)})` };
-  if (c.yesterday === null) return { delta: null, tone: 'neutral', text: `Hier ${period} : aucune commande payée` };
+  if (c.yesterday === null) return { delta: null, tone: 'neutral', text: `Pas de commande payée hier ${period}` };
   return { delta: null, tone: 'neutral', text: `Hier ${period} : ${formatKpi(kpi, c.yesterday)}` };
+}
+
+/**
+ * Phrase unique sous les cartes : la comparaison s'arrête à la dernière heure pleine (R5), donc ce qui s'est passé
+ * depuis n'y entre qu'à l'heure suivante. Sans elle, un « −100 % » à 11 h 50 paraît faux alors qu'aucune commande
+ * n'a encore été passée entre 0 h et 11 h.
+ */
+export function comparisonNote(until: number): string {
+  const next = until + 1 === 24 ? 'minuit' : `${until + 1} h`;
+  return `Écarts avec hier calculés sur les heures terminées, de 0 h à ${until} h : l'activité depuis ${until} h y entrera à ${next}.`;
 }
 
 type Hour = { hour: number; today: number | null; yesterday: number | null };
@@ -82,13 +95,33 @@ export function cumulative(hours: Hour[]): Hour[] {
   });
 }
 
+export type BasketHour = Hour & { todayPaid: number | null; yesterdayPaid: number | null };
+
 /**
- * Panier moyen depuis minuit, heure après heure : chiffre d'affaires cumulé ÷ commandes payées cumulées
- * (jamais une moyenne des paniers horaires). null tant qu'aucune commande n'est payée.
+ * Panier moyen de chaque heure : CA de l'heure ÷ commandes payées de l'heure (centimes arrondis).
+ * null quand l'heure n'a aucune commande payée (pas de panier à montrer) ou qu'elle est à venir.
+ * On compare des moyennes entre elles, on ne les additionne jamais.
  */
-export function cumulativeBasket(revenue: Hour[], paid: Hour[]): Hour[] {
-  const rev = cumulative(revenue);
-  const n = cumulative(paid);
+export function hourlyBasket(revenue: Hour[], paid: Hour[]): BasketHour[] {
   const ratio = (r: number | null, p: number | null) => (r === null || p === null || p === 0 ? null : Math.round(r / p));
-  return rev.map((h, i) => ({ hour: h.hour, today: ratio(h.today, n[i]?.today ?? null), yesterday: ratio(h.yesterday, n[i]?.yesterday ?? null) }));
+  return revenue.map((h, i) => {
+    const n = paid[i];
+    return {
+      hour: h.hour,
+      today: ratio(h.today, n?.today ?? null),
+      yesterday: ratio(h.yesterday, n?.yesterday ?? null),
+      todayPaid: n?.today ?? null,
+      yesterdayPaid: n?.yesterday ?? null,
+    };
+  });
+}
+
+/** Remplace le dernier point d'aujourd'hui par la valeur de la carte : la courbe finit exactement sur le chiffre affiché. */
+export function endOnLiveValue(hours: Hour[], live: number | undefined): Hour[] {
+  if (live === undefined) return hours;
+  let last = -1;
+  hours.forEach((h, i) => {
+    if (h.today !== null) last = i;
+  });
+  return last < 0 ? hours : hours.map((h, i) => (i === last ? { ...h, today: live } : h));
 }
