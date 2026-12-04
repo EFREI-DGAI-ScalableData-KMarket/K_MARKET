@@ -35,8 +35,13 @@ jobs:
           bash scripts/gen-env.sh > .env
           echo "SEED_ORDERS=2000" >> .env                      # seed réduit pour la CI
 
-      - name: Construire et démarrer la pile (bases, seed, services, gateway)
-        run: docker compose up -d --build postgres mongo seed auth-service stock-service catalog-service dashboard-service payment-service orders-service gateway
+      - name: Construire et démarrer la pile (bases, Kafka, seed, services, gateway)
+        # Kafka est obligatoire pour orders-service : sans broker joignable, son écoute du topic des
+        # expéditions ne démarre pas et le service s'arrête. kafka-init crée les topics.
+        run: >-
+          docker compose --profile stream up -d --build
+          postgres mongo kafka kafka-init seed auth-service stock-service catalog-service
+          dashboard-service payment-service orders-service gateway
 
       - name: Attendre la fin du seed
         run: |
