@@ -3,7 +3,8 @@
 Prérequis : pile lancée (`make up`) et seed terminé. Lancement : `make test-stock`.
 Les appels passent par la gateway ; seul /health est appelé en direct (non routé par Traefik).
 Rejouable sans `make reseed` : order_id aléatoires, réservations libérées en fin de test.
-Traces laissées : des expéditions et des lignes de stock à 0 pour des ids de test (>= 900 000 000).
+Traces laissées : des expéditions, des réservations et des lignes de stock pour des ids de test (>= 900 000 000),
+supprimées à la fin de `make test-stock` (cible clean-test-data, aussi lançable seule).
 
 Variables : JWT_SECRET (obligatoire), STOCK_BASE_URL, STOCK_DIRECT_URL.
 """

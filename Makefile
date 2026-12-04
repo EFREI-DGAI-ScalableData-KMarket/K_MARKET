@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock clean-test-data migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -163,8 +163,18 @@ fix-net:         ## Codespace : autorise le trafic entre conteneurs (règle ipta
 	sudo iptables-legacy -C FORWARD -i br-+ -o br-+ -j ACCEPT 2>/dev/null || \
 	sudo iptables-legacy -I FORWARD -i br-+ -o br-+ -j ACCEPT
 
-test-stock: .env   ## Tests d'intégration du service Stock (pile lancée + seed requis)
-	@set -a && . ./.env && set +a && python -m pytest services/stock-service/tests -v -p no:cacheprovider
+test-stock: .env   ## Tests d'intégration du service Stock (pile lancée + seed requis), puis nettoyage de leurs traces
+	@set -a && . ./.env && set +a && python -m pytest services/stock-service/tests -v -p no:cacheprovider; \
+	  status=$$?; $(MAKE) --no-print-directory clean-test-data; exit $$status
+
+# Ids de test (tests de stock-service, scripts/traffic.py) : >= 900 000 000, hors plage du seed. Sans ce nettoyage,
+# leurs expéditions apparaissent dans Logistique et renvoient vers des commandes qui n'existent pas.
+# Une réservation encore « reserved » (test interrompu) est gardée : la supprimer ferait perdre le stock qu'elle bloque.
+clean-test-data:   ## Supprime expéditions, réservations et lignes de stock des ids de test (>= 900 000 000)
+	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 \
+	  -c "DELETE FROM inventory.shipments WHERE order_id >= 900000000" \
+	  -c "DELETE FROM inventory.reservations WHERE (order_id >= 900000000 OR product_id >= 900000000) AND status <> 'reserved'" \
+	  -c "DELETE FROM inventory.stock WHERE product_id >= 900000000"
 
 
 test-catalog: .env   ## Tests d'intégration du service Catalogue (pile lancée + seed requis)
