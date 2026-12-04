@@ -182,7 +182,7 @@ components:
               fill_rate: { type: number, description: "Dernière valeur connue dans cette heure ; pour l'heure en cours, la valeur du flux si fill_source vaut stream" }
     Summary:
       type: object
-      required: [data_as_of, stream_alive_at, today, hourly, stock_alerts, warehouses, comparison]
+      required: [data_as_of, stream_alive_at, today, hourly, stock_alerts, activity_alerts, warehouses, comparison]
       properties:
         data_as_of:
           type: [string, "null"]
@@ -224,6 +224,20 @@ components:
               units_per_minute: { type: number }
               minutes_left: { type: number }
               raised_at: { type: string, format: date-time }
+        activity_alerts:
+          type: array
+          description: >-
+            Alertes d'activité actives, calculées par le job temps réel sur les 5 dernières minutes
+            (spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
+            order_spike : au moins 20 commandes et 3 fois la moyenne par 5 minutes de l'heure précédente.
+          items:
+            type: object
+            required: [kind, observed, reference, raised_at]
+            properties:
+              kind: { type: string, enum: [payment_failures, order_spike] }
+              observed: { type: integer, description: "Refus (payment_failures) ou commandes (order_spike) sur 5 minutes" }
+              reference: { type: number, description: "Part des paiements refusés en % (payment_failures) ou moyenne par 5 minutes de l'heure précédente (order_spike)" }
+              raised_at: { type: string, format: date-time, description: "Début de l'alerte en cours" }
         comparison:
           type: object
           description: Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, règle R5)

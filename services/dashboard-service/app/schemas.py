@@ -28,6 +28,15 @@ class StockAlert(BaseModel):
     raised_at: datetime
 
 
+class ActivityAlert(BaseModel):
+    """payment_failures : observed = refus sur 5 min, reference = % de refus.
+    order_spike : observed = commandes sur 5 min, reference = moyenne par 5 min de l'heure d'avant."""
+    kind: Literal["payment_failures", "order_spike"]
+    observed: int
+    reference: float
+    raised_at: datetime
+
+
 class WarehouseFill(BaseModel):
     warehouse_id: int
     used_units: int
@@ -73,6 +82,7 @@ class Summary(BaseModel):
     today: Today
     hourly: list[Hour]
     stock_alerts: list[StockAlert]
+    activity_alerts: list[ActivityAlert]
     warehouses: list[WarehouseFill]
     comparison: Comparison
 

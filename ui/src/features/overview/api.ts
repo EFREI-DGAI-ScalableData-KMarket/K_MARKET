@@ -30,6 +30,15 @@ export type DashboardSummary = {
     minutes_left: number;
     raised_at: string;
   }[];
+  /** Échecs de paiement et pic de commandes en cours (5 dernières minutes, job temps réel). */
+  activity_alerts: {
+    kind: 'payment_failures' | 'order_spike';
+    /** Refus (payment_failures) ou commandes (order_spike) sur 5 min */
+    observed: number;
+    /** % de paiements refusés, ou moyenne par 5 min de l'heure précédente */
+    reference: number;
+    raised_at: string;
+  }[];
   warehouses: {
     warehouse_id: number;
     used_units: number;

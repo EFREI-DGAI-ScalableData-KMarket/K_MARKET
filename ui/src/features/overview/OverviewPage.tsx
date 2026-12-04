@@ -200,15 +200,19 @@ function fillHours(hourly: DashboardSummary['hourly']) {
   return rows;
 }
 
-/** Alertes levées par le job temps réel : ruptures proches (la plus urgente d'abord) et entrepôts au-dessus de 90 %. */
+/**
+ * Alertes levées par le job temps réel : échecs de paiement et pic de commandes (5 dernières minutes),
+ * ruptures proches (la plus urgente d'abord) et entrepôts au-dessus de 90 %.
+ */
 function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
+  const activity = summary?.activity_alerts ?? [];
   const alerts = summary?.stock_alerts ?? [];
   const saturated = (summary?.warehouses ?? []).filter((w) => w.near_full);
   const products = useProductsByIds(alerts.map((a) => a.product_id));
   const byId = new Map(products.data?.map((p) => [p.product_id, p]));
   const names = useWarehouseNames(saturated.length > 0);
   const nameOf = new Map(names.data?.map((w) => [w.id, w.name]));
-  const count = alerts.length + saturated.length;
+  const count = activity.length + alerts.length + saturated.length;
 
   return (
     <section aria-live="polite" className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-5">
@@ -217,15 +221,19 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
         <span className={`text-sm font-semibold ${count ? 'text-bad' : 'text-muted'}`}>{count ? `${count} en cours` : 'Aucune'}</span>
       </div>
       <p className="m-0 text-xs text-muted">
-        Une rupture proche disparaît quand le produit ne se vend plus depuis 5 min ou que son stock tient de nouveau plus de 30 min ;
-        une saturation, quand l'entrepôt repasse sous 90 %. Réévaluées chaque minute.
+        Paiements : au moins 3 refus et 20 % des paiements en 5 min. Pic : au moins 20 commandes en 5 min et 3 fois la moyenne
+        de l'heure d'avant. Une rupture proche disparaît quand le produit ne se vend plus depuis 5 min ou que son stock tient de
+        nouveau plus de 30 min ; une saturation, quand l'entrepôt repasse sous 90 %. Réévaluées chaque minute.
       </p>
       {!summary ? (
         <p className="m-0 text-muted">Chargement…</p>
       ) : count === 0 ? (
-        <p className="m-0 text-sm text-muted">Aucune rupture proche ni entrepôt au-dessus de 90 %.</p>
+        <p className="m-0 text-sm text-muted">Aucun échec de paiement anormal, pic de commandes, rupture proche ni entrepôt au-dessus de 90 %.</p>
       ) : (
         <ul className="m-0 flex max-h-[300px] list-none flex-col gap-2 overflow-y-auto p-0">
+          {activity.map((a) => (
+            <ActivityAlertItem key={a.kind} alert={a} />
+          ))}
           {alerts.map((a) => (
             <StockAlertItem key={`p${a.product_id}`} alert={a} product={byId.get(a.product_id)} />
           ))}
@@ -244,6 +252,38 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
         </ul>
       )}
     </section>
+  );
+}
+
+const since = (iso: string) => formatRelative(iso).replace('il y a ', '');
+
+/** Échec de paiement ou pic de commandes : ce qui a été mesuré sur 5 min, comparé à quoi, depuis quand. */
+function ActivityAlertItem({ alert: a }: { alert: DashboardSummary['activity_alerts'][number] }) {
+  const ref = a.reference.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+  if (a.kind === 'payment_failures') {
+    return (
+      <li className="flex items-center gap-3 rounded-2xl bg-bad-bg px-4 py-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-semibold">Échecs de paiement anormaux</span>
+          <span className="text-xs text-muted">
+            {a.observed.toLocaleString('fr-FR')} paiement{a.observed > 1 ? 's' : ''} refusé{a.observed > 1 ? 's' : ''} en 5 min · depuis {since(a.raised_at)}
+          </span>
+        </div>
+        <Badge tone="bad">{ref} % refusés</Badge>
+      </li>
+    );
+  }
+  const factor = a.reference > 0 ? `× ${(a.observed / a.reference).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}` : 'Pic';
+  return (
+    <li className="flex items-center gap-3 rounded-2xl bg-info-bg px-4 py-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-semibold">Pic de commandes</span>
+        <span className="text-xs text-muted">
+          {plural(a.observed, 'commande')} en 5 min, contre {ref} en moyenne l'heure d'avant · depuis {since(a.raised_at)}
+        </span>
+      </div>
+      <Badge tone="info">{factor}</Badge>
+    </li>
   );
 }
 

@@ -22,6 +22,20 @@ Les KPI de la Vue d'ensemble sont calculés deux fois : **aujourd'hui** par le f
 | Panier moyen | CA ÷ commandes payées | Calculé par dashboard-service | Calculé par dashboard-service (ne pas stocker un panier moyen par heure : une moyenne de moyennes est fausse) |
 | Échecs de paiement | Commandes passées à `payment_failed` | `+1` au passage à `payment_failed` | `COUNT(*)` des commandes au statut `payment_failed` |
 
+## Alertes d'activité (temps réel seulement, sans historique)
+
+Calculées par le job temps réel à partir de `analytics.kpi_minute`, après chaque lot et toutes les 60 s
+(`spark/streaming/activity_alerts.py`, table `analytics.activity_alerts`, une ligne par type).
+
+| Alerte | Règle | Pourquoi deux seuils |
+|---|---|---|
+| Échecs de paiement | Sur les 5 dernières minutes : **au moins 3 refus** et **au moins 20 %** des paiements tentés (payées + refusées). | Un seul refus sur deux commandes ferait 50 % sans être une anomalie ; 3 refus sur 500 non plus. |
+| Pic de commandes | Sur les 5 dernières minutes : **au moins 20 commandes** et **au moins 3 fois** la moyenne par 5 minutes de l'heure précédente. | Après une heure calme (moyenne 0), une poignée de commandes ne doit pas suffire. |
+
+Une alerte s'éteint dès que la règle n'est plus vraie ; `raised_at` garde le début de l'alerte en cours.
+Le panier abandonné n'est pas traité : il demande un flux d'événements de navigation (ajouts au panier) que le
+prototype ne produit pas ; le panier vit dans le navigateur jusqu'à la commande.
+
 ## Écarts connus, acceptés
 
 - **Le flux date le paiement, le batch date la création.** Le paiement suit la création de quelques secondes : l'écart n'existe qu'à la frontière d'une heure (une commande créée à 13:59:58 et payée à 14:00:03). Négligeable, documenté.

@@ -69,6 +69,17 @@ CREATE TABLE IF NOT EXISTS analytics.stream_heartbeat (
     alive_at TIMESTAMPTZ NOT NULL
 );
 
+-- Alertes d'activité (Vue d'ensemble) : échecs de paiement et pic de commandes, une ligne par type.
+-- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans spark/streaming/activity_alerts.py.
+CREATE TABLE IF NOT EXISTS analytics.activity_alerts (
+    kind       TEXT          PRIMARY KEY CHECK (kind IN ('payment_failures', 'order_spike')),
+    active     BOOLEAN       NOT NULL,
+    observed   INTEGER       NOT NULL CHECK (observed >= 0),   -- refus ou commandes sur 5 min
+    reference  NUMERIC(10,1) NOT NULL,                         -- % de refus, ou moyenne par 5 min de l'heure d'avant
+    raised_at  TIMESTAMPTZ   NOT NULL DEFAULT now(),           -- début de l'alerte en cours
+    updated_at TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
+
 -- Moindre privilège : analytics_svc ne voit que son schéma, sans pouvoir supprimer ni créer de table.
 GRANT USAGE ON SCHEMA analytics TO analytics_svc;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA analytics TO analytics_svc;

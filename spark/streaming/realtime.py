@@ -4,6 +4,7 @@ Lit orders.events et inventory.stock-changed (Kafka), calcule par fenêtre d'une
 (schéma analytics, par upsert) :
   - kpi_minute      : commandes, CA, échecs de paiement (Vue d'ensemble)
   - demand_minute   : demande nette par produit, puis stock_alerts (rupture proche, stock lu par l'API Stock)
+  - activity_alerts : échecs de paiement et pic de commandes, relus dans kpi_minute (activity_alerts.py)
   - warehouse_fill  : dernier remplissage de chaque entrepôt, saturation au-dessus de 90 %
   - stream_heartbeat : signal de vie toutes les 15 s, même sans événement (voir keep_alive)
 
@@ -11,6 +12,7 @@ Lancement : conteneur spark-realtime (make up-all, ou make realtime). Le dossier
 """
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -23,6 +25,9 @@ from datetime import datetime, timezone
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 from pyspark.sql.streaming import StreamingQueryListener
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # module voisin, importé par le driver seulement
+import activity_alerts  # noqa: E402
 
 BOOTSTRAP = "kafka:19092"  # listener INTERNAL
 
@@ -252,6 +257,13 @@ WHERE EXCLUDED.measured_at > warehouse_fill.measured_at              -- jamais u
 """
 
 _alerts_lock = threading.Lock()   # appelée par le lot « demand » et par keep_alive : jamais deux à la fois
+_activity_lock = threading.Lock()  # idem pour le lot « kpi_orders »
+
+
+def evaluate_activity_alerts(conn):
+    """Échecs de paiement et pic de commandes, sur les 5 dernières minutes de kpi_minute."""
+    with _activity_lock:
+        activity_alerts.evaluate(conn)
 
 
 def evaluate_stock_alerts(conn):
@@ -321,7 +333,7 @@ orders = read("orders.events", ORDER_EVENT)
 stock = read("inventory.stock-changed", STOCK_EVENT)
 to_postgres(orders_per_minute(orders), "kpi_orders", KPI_UPSERT,
             ["window_start", "window_end", "orders_placed", "orders_paid", "revenue_cents",
-             "orders_refunded", "refunded_cents", "payments_failed"])
+             "orders_refunded", "refunded_cents", "payments_failed"], after=evaluate_activity_alerts)
 to_postgres(demand_per_minute(stock), "demand", DEMAND_UPSERT,
             ["window_start", "window_end", "product_id", "net_units"], after=evaluate_stock_alerts)
 # near_full apparaît deux fois : la 2e alimente le CASE de near_full_since (paramètres positionnels).
@@ -336,7 +348,7 @@ ON CONFLICT (job) DO UPDATE SET alive_at = now()
 def keep_alive(queries):
     """Sans événement, aucun lot n'écrit : l'écran croirait le flux arrêté et les alertes resteraient figées.
     Toutes les 15 s, si les requêtes tournent, on note que le job est vivant ; toutes les 60 s, on réévalue les
-    ruptures proches (un produit qui ne se vend plus depuis 5 min n'est plus en danger, un stock réapprovisionné
+    alertes d'activité (un pic retombe, des refus anciens sortent des 5 dernières minutes) et les ruptures proches (un produit qui ne se vend plus depuis 5 min n'est plus en danger, un stock réapprovisionné
     tient plus longtemps). Le thread s'arrête avec le driver : plus de signal, l'écran affiche « flux arrêté »."""
     last_alerts = 0.0
     while True:
@@ -348,6 +360,8 @@ def keep_alive(queries):
                     conn.commit()
                 if time.monotonic() - last_alerts >= ALERTS_EVERY_SECONDS:
                     last_alerts = time.monotonic()
+                    evaluate_activity_alerts(conn)   # SQL seul : passe même si l'API Stock ne répond pas
+                    conn.commit()
                     evaluate_stock_alerts(conn)
         except Exception:
             ERRORS.labels("demand").inc()

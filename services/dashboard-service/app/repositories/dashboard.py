@@ -41,6 +41,14 @@ WHERE active
 ORDER BY minutes_left
 """
 
+# Échecs de paiement et pic de commandes en cours (spark/streaming/activity_alerts.py).
+ACTIVITY_ALERTS = """
+SELECT kind, observed, reference, raised_at
+FROM analytics.activity_alerts
+WHERE active
+ORDER BY raised_at
+"""
+
 WAREHOUSES = """
 SELECT warehouse_id, used_units, capacity_units, fill_rate, near_full, near_full_since, measured_at
 FROM analytics.warehouse_fill
@@ -96,6 +104,7 @@ def summary() -> dict:
         today = conn.execute(TODAY).fetchone()
         hourly = conn.execute(HOURLY).fetchall()
         alerts = conn.execute(ALERTS).fetchall()
+        activity = conn.execute(ACTIVITY_ALERTS).fetchall()
         warehouses = conn.execute(WAREHOUSES).fetchall()
         data_as_of = conn.execute(DATA_AS_OF).fetchone()["data_as_of"]
         stream_alive_at = conn.execute(STREAM_ALIVE_AT).fetchone()["alive_at"]
@@ -103,7 +112,7 @@ def summary() -> dict:
 
     today["average_basket_cents"] = k.value("average_basket_cents", today)
     return {"data_as_of": data_as_of, "stream_alive_at": stream_alive_at, "today": today, "hourly": hourly,
-            "stock_alerts": alerts, "warehouses": warehouses,
+            "stock_alerts": alerts, "activity_alerts": activity, "warehouses": warehouses,
             "comparison": _comparison(today_by_hour, now)}
 
 

@@ -218,7 +218,8 @@ status:          ## Ce qui tourne : jobs Spark, pipeline du lake, trafic
 	@docker ps -a --filter name=spark- --filter name=lake-scheduler --format 'table {{.Names}}\t{{.Status}}'
 	@pgrep -f '[s]cripts/traffic.py' > /dev/null && echo "trafic : en cours (tail -f .traffic.log)" || echo "trafic : arrêté"
 
-test-spark:      ## Tests Spark sans Kafka ni MinIO (ingestion raw, KPI, logistique), dans spark-master
+test-spark:      ## Tests Spark sans Kafka ni MinIO (alertes, ingestion raw, KPI, logistique), dans spark-master
+	python3 spark/tests/test_activity_alerts.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_consumption_kpis.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_logistics_pipeline.py

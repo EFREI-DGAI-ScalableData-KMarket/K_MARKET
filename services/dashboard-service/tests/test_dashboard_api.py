@@ -42,7 +42,8 @@ def test_roles_autorises_et_forme_de_la_reponse(role):
     r = httpx.get(URL, headers=token(role), timeout=5)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"data_as_of", "stream_alive_at", "today", "hourly", "stock_alerts", "warehouses", "comparison"}
+    assert set(body) == {"data_as_of", "stream_alive_at", "today", "hourly", "stock_alerts", "activity_alerts",
+                         "warehouses", "comparison"}
     assert set(body["today"]) == {"orders", "orders_paid", "revenue_cents", "average_basket_cents", "payments_failed"}
 
 
