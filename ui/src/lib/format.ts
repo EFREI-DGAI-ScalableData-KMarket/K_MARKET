@@ -16,6 +16,16 @@ const RELATIVE = new Intl.RelativeTimeFormat('fr-FR', { numeric: 'auto' });
 export const formatDateTime = (iso: string) => DATE_TIME.format(new Date(iso));
 
 /** « il y a 12 min », « il y a 3 h » pendant 24 h, puis la date complète. */
+/**
+ * Début d'un état encore en cours : « depuis 3 minutes », « à l’instant » (jamais « depuis à l’instant »),
+ * « depuis le 04/12/2026 14:00 » au-delà d'un jour.
+ */
+export function formatSince(iso: string, now = Date.now()): string {
+  const r = formatRelative(iso, now);
+  if (r === 'à l’instant') return r;
+  return r.startsWith('il y a ') ? `depuis ${r.slice('il y a '.length)}` : `depuis le ${r}`;
+}
+
 export function formatRelative(iso: string, now = Date.now()): string {
   const seconds = (new Date(iso).getTime() - now) / 1000; // négatif = passé
   const abs = Math.abs(seconds);

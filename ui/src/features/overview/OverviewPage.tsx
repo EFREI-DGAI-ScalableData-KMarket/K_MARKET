@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatCents, formatRelative } from '../../lib/format';
+import { formatCents, formatRelative, formatSince } from '../../lib/format';
 import { Badge, Button, Notice, fieldClass } from '../../ui/ui';
 import { useProductsByIds } from '../catalog/api';
 import { CATEGORY_LABELS } from '../catalog/categories';
@@ -243,7 +243,7 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
                 <span className="truncate font-semibold">{nameOf.get(w.warehouse_id) ?? `Entrepôt #${w.warehouse_id}`}</span>
                 <span className="text-xs text-muted">
                   Saturation proche · {w.used_units.toLocaleString('fr-FR')} / {w.capacity_units.toLocaleString('fr-FR')} unités
-                  {w.near_full_since && ` · depuis ${formatRelative(w.near_full_since).replace('il y a ', '')}`}
+                  {w.near_full_since && ` · ${formatSince(w.near_full_since)}`}
                 </span>
               </div>
               <Badge tone="warn">{pct(w.fill_rate)}</Badge>
@@ -255,18 +255,19 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
   );
 }
 
-const since = (iso: string) => formatRelative(iso).replace('il y a ', '');
-
 /** Échec de paiement ou pic de commandes : ce qui a été mesuré sur 5 min, comparé à quoi, depuis quand. */
 function ActivityAlertItem({ alert: a }: { alert: DashboardSummary['activity_alerts'][number] }) {
   const ref = a.reference.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
   if (a.kind === 'payment_failures') {
+    // reference = part des paiements refusés (%) : on en déduit le nombre de paiements tentés.
+    const attempts = a.reference > 0 ? Math.round((a.observed * 100) / a.reference) : a.observed;
     return (
       <li className="flex items-center gap-3 rounded-2xl bg-bad-bg px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-semibold">Échecs de paiement anormaux</span>
+          <span className="truncate font-semibold">Trop de paiements refusés</span>
           <span className="text-xs text-muted">
-            {a.observed.toLocaleString('fr-FR')} paiement{a.observed > 1 ? 's' : ''} refusé{a.observed > 1 ? 's' : ''} en 5 min · depuis {since(a.raised_at)}
+            {a.observed.toLocaleString('fr-FR')} refus sur {attempts.toLocaleString('fr-FR')} paiement{attempts > 1 ? 's' : ''} en 5 min ·{' '}
+            {formatSince(a.raised_at)}
           </span>
         </div>
         <Badge tone="bad">{ref} % refusés</Badge>
@@ -279,7 +280,7 @@ function ActivityAlertItem({ alert: a }: { alert: DashboardSummary['activity_ale
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-semibold">Pic de commandes</span>
         <span className="text-xs text-muted">
-          {plural(a.observed, 'commande')} en 5 min, contre {ref} en moyenne l'heure d'avant · depuis {since(a.raised_at)}
+          {plural(a.observed, 'commande')} en 5 min, contre {ref} en moyenne l'heure d'avant · {formatSince(a.raised_at)}
         </span>
       </div>
       <Badge tone="info">{factor}</Badge>

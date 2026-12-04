@@ -1,4 +1,4 @@
-import { formatRelative } from '../../lib/format';
+import { formatSince } from '../../lib/format';
 import { Badge } from '../../ui/ui';
 import type { ProductSummary } from '../catalog/api';
 import type { DashboardSummary } from './api';
@@ -20,8 +20,7 @@ export function StockAlertItem({ alert: a, product: p, onClick }: { alert: Stock
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-semibold">{p?.name ?? `Produit #${a.product_id}`}</span>
         <span className="text-xs text-muted">
-          Rupture proche · {plural(a.remaining_units, 'unité')} · {a.units_per_minute.toLocaleString('fr-FR')} vendues/min · depuis{' '}
-          {formatRelative(a.raised_at).replace('il y a ', '')}
+          Rupture proche · {plural(a.remaining_units, 'unité')} · {a.units_per_minute.toLocaleString('fr-FR')} vendues/min · {formatSince(a.raised_at)}
         </span>
       </div>
       <Badge tone="bad">{a.remaining_units === 0 ? 'Rupture' : `≈ ${Math.max(1, Math.round(a.minutes_left))} min`}</Badge>
