@@ -36,7 +36,7 @@ jobs:
           echo "SEED_ORDERS=2000" >> .env                      # seed réduit pour la CI
 
       - name: Construire et démarrer la pile (bases, seed, services, gateway)
-        run: docker compose up -d --build postgres mongo seed auth-service stock-service catalog-service dashboard-service gateway
+        run: docker compose up -d --build postgres mongo seed auth-service stock-service catalog-service dashboard-service payment-service orders-service gateway
 
       - name: Attendre la fin du seed
         run: |
@@ -47,8 +47,9 @@ jobs:
 
       - name: Attendre que les services répondent
         run: |
-          for url in http://localhost:8005/v1/health http://localhost:8002/v1/health http://localhost:8004/v1/health http://localhost:8006/v1/health; do
-            for _ in $(seq 60); do curl -fsS "$url" >/dev/null && break; sleep 2; done
+          for url in http://localhost:8005/v1/health http://localhost:8002/v1/health http://localhost:8004/v1/health http://localhost:8006/v1/health \
+                     http://localhost:8003/v1/health http://localhost:8001/v1/health; do
+            for _ in $(seq 90); do curl -fsS "$url" >/dev/null && break; sleep 2; done
             curl -fsS "$url"; echo
           done
           # la gateway contrôle le jeton (ForwardAuth → auth-service /auth/verify) : 401 attendu sans jeton
@@ -57,7 +58,7 @@ jobs:
           done
 
       - name: Installer les dépendances des tests
-        run: pip install -r services/stock-service/tests/requirements.txt -r services/catalog-service/tests/requirements.txt -r services/dashboard-service/tests/requirements.txt
+        run: pip install -r services/stock-service/tests/requirements.txt -r services/catalog-service/tests/requirements.txt -r services/dashboard-service/tests/requirements.txt -r tests/e2e/requirements.txt
 
       - name: Tests du service Stock
         run: make test-stock
@@ -81,6 +82,12 @@ jobs:
       - name: Tests du service Paiement (contrôleur)
         run: cd services/payment-service && ./mvnw -B -ntp test -Dtest=PaymentControllerTest
 
+      - name: Parcours complet (visiteur → client → commande payée → préparation), via la gateway
+        run: make test-e2e
+
+      - name: Règles des alertes temps réel (sans Spark)
+        run: python spark/tests/test_activity_alerts.py
+
       - name: Logs des conteneurs (en cas d'échec)
         if: failure()
         run: docker compose logs --no-color --tail 200
@@ -88,3 +95,23 @@ jobs:
       - name: Arrêter la pile
         if: always()
         run: docker compose down -v
+
+  # Tests unitaires de l'interface (fonctions de calcul et d'affichage) : sans la pile, en parallèle du job ci-dessus.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Types (tsc)
+        run: npm run typecheck
+      - name: Tests unitaires (vitest)
+        run: npm test

@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock clean-test-data migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock test-e2e clean-test-data migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -176,6 +176,9 @@ clean-test-data:   ## Supprime expéditions, réservations et lignes de stock de
 	  -c "DELETE FROM inventory.reservations WHERE (order_id >= 900000000 OR product_id >= 900000000) AND status <> 'reserved'" \
 	  -c "DELETE FROM inventory.stock WHERE product_id >= 900000000"
 
+
+test-e2e: .env   ## Parcours complet via la gateway : client → commande payée → préparation (pile lancée + seed)
+	@set -a && . ./.env && set +a && python -m pytest tests/e2e -v -p no:cacheprovider
 
 test-catalog: .env   ## Tests d'intégration du service Catalogue (pile lancée + seed requis)
 	@set -a && . ./.env && set +a && python -m pytest services/catalog-service/tests -v -p no:cacheprovider
