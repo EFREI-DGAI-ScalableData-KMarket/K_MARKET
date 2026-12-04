@@ -61,7 +61,7 @@ export function StockRisks() {
               <button
                 type="button"
                 onClick={() => setOpen({ id: p.product_id, name: p.name })}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-warn-bg px-4 py-3 text-left font-[inherit] text-ink hover:ring-2 hover:ring-warn"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-warn-bg px-4 py-3 text-left font-[inherit] text-ink hover:ring-2 hover:ring-warn hover:ring-inset"
               >
                 {p.image_url && <img src={p.image_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />}
                 <div className="flex min-w-0 flex-1 flex-col">
