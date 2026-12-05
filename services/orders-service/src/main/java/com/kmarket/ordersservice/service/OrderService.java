@@ -350,6 +350,51 @@ public class OrderService {
     }
 
     /**
+     * Réconciliation d'une commande bloquée ({@link SagaReconciler}) : elle <b>constate</b> ce qui s'est
+     * passé et conclut, sans jamais lancer d'action nouvelle. En particulier, elle n'encaisse jamais :
+     * un client qui ne rejoue pas sa clé n'a pas redemandé à payer, et un débit des jours plus tard
+     * serait un débit non consenti.
+     * <ul>
+     *   <li>{@code pending} (issue de la réservation inconnue, aucun paiement tenté) : on libère la
+     *       réservation (idempotent ; sans effet si elle n'existait pas) → {@code cancelled}.</li>
+     *   <li>{@code stock_reserved} (issue du paiement inconnue) : on lit le paiement
+     *       ({@code GET /payments/{order_id}}). Encaissé → confirmation du stock → {@code paid}
+     *       (ou remboursement si la réservation a disparu) ; refusé → stock rendu →
+     *       {@code payment_failed} ; jamais enregistré → stock rendu → {@code cancelled} ; lecture
+     *       impossible → rien ne change, nouvel essai au tour suivant.</li>
+     * </ul>
+     *
+     * @return le statut atteint, ou le statut inchangé si l'issue reste inconnue
+     */
+    public String reconcile(int orderId) {
+        String status = orderRepository.findById(orderId).map(Order::getStatus).orElse("missing");
+        try {
+            if (OrderStatus.PENDING.value().equals(status)) {
+                if (stockClient.release(orderId) != StockOperationOutcome.UNCERTAIN) {
+                    self.transition(orderId, OrderStatus.CANCELLED);
+                }
+            } else if (OrderStatus.STOCK_RESERVED.value().equals(status)) {
+                switch (paymentClient.lookup(orderId)) {
+                    case SUCCEEDED -> finalizePaidOrder(orderId);          // déjà payé : on termine, sans nouveau débit
+                    case DECLINED -> {
+                        compensateReleaseStock(orderId);
+                        self.transition(orderId, OrderStatus.PAYMENT_FAILED);
+                    }
+                    case NOT_FOUND -> {                                    // le paiement n'a jamais eu lieu
+                        compensateReleaseStock(orderId);
+                        self.transition(orderId, OrderStatus.CANCELLED);
+                    }
+                    default -> { /* toujours inconnu : nouvel essai au tour suivant */ }
+                }
+            }
+        } catch (ApiException ex) {
+            // Compensation incertaine (502) ou remboursement après une réservation disparue (409) :
+            // on relit le statut réellement atteint.
+        }
+        return orderRepository.findById(orderId).map(Order::getStatus).orElse("missing");
+    }
+
+    /**
      * Resumes the Saga for an order that already exists (idempotent replay / post-restart
      * recovery), driven by its durable status rather than any in-memory progress:
      * <ul>
@@ -363,24 +408,6 @@ public class OrderService {
      *       → return as-is; the Saga has already reached a final decision.</li>
      * </ul>
      */
-    /**
-     * Réconciliation d'une commande bloquée ({@link SagaReconciler}) : fait exactement ce que ferait le
-     * client en rejouant sa clé, c'est-à-dire {@link #resumeSaga}. Sûr parce que chaque étape est
-     * idempotente : la réservation par {@code order_id}, le paiement par une clé dérivée de l'id
-     * ({@link PaymentClient#paymentKey}) ; un paiement déjà encaissé n'est jamais refait.
-     *
-     * @return le statut atteint : final ({@code paid}, {@code payment_failed}, {@code rejected}) ou
-     *         inchangé si l'issue est encore incertaine (nouvel essai au tour suivant)
-     */
-    public String reconcile(int orderId) {
-        try {
-            return resumeSaga(orderId).status();
-        } catch (ApiException ex) {
-            // 422 / 409 : la saga a atteint un état final (refus, compensation) ; 502 : toujours incertaine.
-            return orderRepository.findById(orderId).map(Order::getStatus).orElse("missing");
-        }
-    }
-
     private OrderResponse resumeSaga(int orderId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> ApiException.conflict(

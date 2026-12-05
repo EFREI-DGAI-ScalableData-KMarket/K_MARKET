@@ -14,6 +14,7 @@ const TABS: { tab: Tab; to: string; label: string }[] = [
   { tab: 'orders', to: `${GESTION}/commandes`, label: 'Commandes' },
   { tab: 'catalog', to: `${GESTION}/catalogue`, label: 'Catalogue' },
   { tab: 'logistics', to: `${GESTION}/logistique`, label: 'Logistique' },
+  { tab: 'data', to: `${GESTION}/donnees`, label: 'Données' },
   { tab: 'observability', to: `${GESTION}/observabilite`, label: 'Observabilité' },
   { tab: 'access', to: `${GESTION}/acces`, label: 'Accès & rôles' },
 ];

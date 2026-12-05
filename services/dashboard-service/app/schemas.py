@@ -127,3 +127,26 @@ class LogisticsSummary(BaseModel):
     near_full_threshold: float
     warehouses: list[LogisticsWarehouse]
     history: list[LogisticsHour]
+
+
+class DatasetEntry(BaseModel):
+    """Un jeu de données du lake, tel que décrit par le catalogue (data-pipeline/batch/data_catalog.py)."""
+    dataset_name: str
+    zone: str
+    path: str
+    source_service: str | None
+    business_owner: str | None
+    technical_owner: str | None
+    description: str | None
+    pii_fields: str | None
+    row_count: int | None           # None : table pas encore écrite
+    delta_version: int | None
+    last_updated_at: datetime | None
+    catalog_updated_at: datetime | None
+
+
+class DataCatalog(BaseModel):
+    """status = unavailable : lake arrêté ou catalogue pas encore écrit (premier passage du pipeline)."""
+    status: Literal["ok", "unavailable"]
+    datasets: list[DatasetEntry]
+

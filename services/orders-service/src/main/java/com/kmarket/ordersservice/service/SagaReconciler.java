@@ -2,6 +2,7 @@ package com.kmarket.ordersservice.service;
 
 import com.kmarket.ordersservice.domain.OrderStatus;
 import com.kmarket.ordersservice.entity.Order;
+import com.kmarket.ordersservice.metrics.TaskHeartbeat;
 import com.kmarket.ordersservice.repository.OrderRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -18,16 +19,18 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Réconciliation de la saga : reprend les commandes restées bloquées après une issue incertaine.
+ * Réconciliation de la saga : termine les commandes restées bloquées après une issue incertaine.
  *
  * <p>Quand la réponse du stock ou du paiement se perd ({@code UNCERTAIN}), la commande reste
  * {@code pending} ou {@code stock_reserved} et le client reçoit un 502. S'il ne rejoue jamais sa
  * clé, la commande resterait bloquée pour toujours, avec son stock réservé et donc invendable.
  * Toutes les minutes, cette tâche reprend les commandes bloquées depuis plus de
  * {@code orders.reconciler.min-age-seconds} (2 min par défaut, pour ne pas croiser une saga en
- * cours) par {@link OrderService#reconcile}, c'est-à-dire comme un rejeu du client.</p>
+ * cours) par {@link OrderService#reconcile} : elle <b>constate</b> l'issue réelle (le paiement
+ * a-t-il eu lieu ?) et conclut, sans jamais encaisser.</p>
  *
- * <p>Métrique : {@code kmarket_saga_reconciled_total{outcome}} (statut atteint, ou {@code error}).
+ * <p>Métrique : {@code kmarket_saga_reconciled_total{outcome}} (statut atteint, ou {@code error}),
+ * et {@code kmarket_task_last_success_timestamp_seconds{task="saga_reconciler"}} à chaque tour réussi.
  * Désactivable par {@code orders.reconciler.enabled=false}.</p>
  */
 @Component
@@ -40,17 +43,20 @@ public class SagaReconciler {
     private final OrderRepository orderRepository;
     private final OrderService orderService;
     private final MeterRegistry meterRegistry;
+    private final TaskHeartbeat heartbeat;
     private final Duration minAge;
     private final int batchSize;
 
     public SagaReconciler(OrderRepository orderRepository,
                           OrderService orderService,
                           MeterRegistry meterRegistry,
+                          TaskHeartbeat heartbeat,
                           @Value("${orders.reconciler.min-age-seconds:120}") long minAgeSeconds,
                           @Value("${orders.reconciler.batch-size:50}") int batchSize) {
         this.orderRepository = orderRepository;
         this.orderService = orderService;
         this.meterRegistry = meterRegistry;
+        this.heartbeat = heartbeat;
         this.minAge = Duration.ofSeconds(minAgeSeconds);
         this.batchSize = batchSize;
     }
@@ -86,6 +92,7 @@ public class SagaReconciler {
                     .register(meterRegistry)
                     .increment();
         }
+        heartbeat.success("saga_reconciler");     // tour terminé (la recherche a répondu), même sans commande à reprendre
         return ids.size();
     }
 }

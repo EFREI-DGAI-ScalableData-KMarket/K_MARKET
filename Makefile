@@ -278,7 +278,7 @@ lake-verify: .env  ## Verify Data Lake objects in MinIO
 lake-logistics: .env  ## Logistique : raw/kafka + entrepôts -> staging -> curated -> consumption (remplissage, expéditions)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/logistics_pipeline.py
 
-lake-export-warehouses: .env  ## Exporte tout de suite les entrepôts vers raw (sinon au démarrage de stock-service, puis toutes les 10 min)
+lake-export-warehouses: .env  ## Exporte tout de suite les entrepôts vers raw (sinon au démarrage de stock-service, puis chaque nuit à 2 h UTC)
 	docker compose exec stock-service python -m app.batch.warehouses_raw_export
 
 lake-history: .env  ## Historique des versions Delta et lecture d'une version passée (démo time travel)

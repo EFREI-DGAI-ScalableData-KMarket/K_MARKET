@@ -21,15 +21,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import java.time.Duration;
+
 /**
  * Integration tests for the payment leg of the {@code POST /orders} Saga, against a real
  * (Testcontainers) PostgreSQL. Covers: payment success -> paid (+ stock commit); decline ->
@@ -364,44 +364,76 @@ class OrderPaymentSagaIntegrationTest {
     }
 
     // ---------------------------------------------------------------------
-    // Réconciliation : une commande bloquée après une issue incertaine est reprise sans le client
+    // Réconciliation : constate l'issue réelle et conclut, sans jamais encaisser
     // ---------------------------------------------------------------------
 
-    @Test
-    void reconciler_finishesOrderStuckAfterUncertainPayment_withoutSecondCharge() {
+    private int stuckAfterUncertainPayment() {
         paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
         assertThatThrownBy(() -> orderService.createOrder(UUID.randomUUID().toString(), oneItem()))
                 .isInstanceOf(ApiException.class);
         int orderId = orderRepository.findAll().get(0).getId();
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("stock_reserved");
-
-        // Le paiement répond de nouveau. Commande plus récente que l'âge minimal (saga peut-être en cours) : pas touchée.
-        paymentClient.captureOutcome.set(PaymentOutcome.SUCCEEDED);
-        assertThat(reconciler.reconcileOlderThan(Duration.ofHours(1))).isZero();
-
-        // Âge minimal atteint : reprise, jusqu'à paid.
-        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
-        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("paid");
-        // Même clé de paiement que la première tentative : le service Paiement ne débite pas deux fois.
-        assertThat(paymentClient.lastKey.get()).isEqualTo(PaymentClient.paymentKey(orderId));
-        assertThat(stockClient.commitCalls.get()).isEqualTo(1);
-
-        // Commande terminée : plus rien à reprendre.
-        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isZero();
+        paymentClient.captureCalls.set(0);
+        return orderId;
     }
 
     @Test
-    void reconciler_releasesStockWhenRetriedPaymentIsDeclined() {
-        paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
+    void reconciler_finishesOrder_whenPaymentHadActuallySucceeded_withoutNewCharge() {
+        int orderId = stuckAfterUncertainPayment();
+        paymentClient.lookupOutcome.set(PaymentOutcome.SUCCEEDED);   // l'encaissement avait bien eu lieu
+
+        // Plus récente que l'âge minimal (saga peut-être en cours) : pas touchée.
+        assertThat(reconciler.reconcileOlderThan(Duration.ofHours(1))).isZero();
+
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("paid");
+        assertThat(paymentClient.captureCalls.get()).isZero();       // aucun nouvel encaissement
+        assertThat(stockClient.commitCalls.get()).isEqualTo(1);
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isZero();   // terminée : plus rien à reprendre
+    }
+
+    @Test
+    void reconciler_neverCharges_whenNoPaymentWasRecorded() {
+        int orderId = stuckAfterUncertainPayment();
+        paymentClient.lookupOutcome.set(PaymentOutcome.NOT_FOUND);   // l'encaissement n'a jamais atteint le service
+
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("cancelled");
+        assertThat(paymentClient.captureCalls.get()).isZero();       // le client n'est pas débité à sa place
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);     // le stock redevient vendable
+    }
+
+    @Test
+    void reconciler_releasesStock_whenPaymentHadBeenDeclined() {
+        int orderId = stuckAfterUncertainPayment();
+        paymentClient.lookupOutcome.set(PaymentOutcome.DECLINED);
+
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("payment_failed");
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void reconciler_waits_whilePaymentOutcomeIsStillUnknown() {
+        int orderId = stuckAfterUncertainPayment();
+        paymentClient.lookupOutcome.set(PaymentOutcome.UNCERTAIN);   // service Paiement injoignable
+
+        reconciler.reconcileOlderThan(Duration.ZERO);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("stock_reserved");
+        assertThat(stockClient.releaseCalls.get()).isZero();         // rien n'est défait sur une supposition
+    }
+
+    @Test
+    void reconciler_cancelsPendingOrder_afterUncertainReservation() {
+        stockClient.outcome.set(StockReservationOutcome.UNCERTAIN);
         assertThatThrownBy(() -> orderService.createOrder(UUID.randomUUID().toString(), oneItem()))
                 .isInstanceOf(ApiException.class);
         int orderId = orderRepository.findAll().get(0).getId();
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("pending");
 
-        paymentClient.captureOutcome.set(PaymentOutcome.DECLINED);
         assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
-
-        // Le stock réservé est rendu : il redevient vendable.
-        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("payment_failed");
-        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("cancelled");
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);     // réservation éventuelle libérée
+        assertThat(paymentClient.captureCalls.get()).isZero();
     }
 }

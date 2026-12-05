@@ -111,6 +111,24 @@ def test_logistique_refusee_403(role):
     assert httpx.get(LOGISTICS_URL, headers=token(role), timeout=5).status_code == 403
 
 
+@pytest.mark.parametrize("role", ["admin", "analyst"])
+def test_catalogue_de_donnees(role):
+    """Page « Données » : catalogue du lake ; unavailable sans lake (CI), jamais 500."""
+    r = httpx.get(LOGISTICS_URL.replace("/logistics", "/data-catalog"), headers=token(role), timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] in ("ok", "unavailable")
+    if body["status"] == "unavailable":
+        assert body["datasets"] == []
+    for d in body["datasets"]:
+        assert d["zone"] in ("raw", "staging", "curated", "consumption")
+
+
+@pytest.mark.parametrize("role", ["catalog_manager", "logistics", "customer"])
+def test_catalogue_de_donnees_refuse_403(role):
+    assert httpx.get(LOGISTICS_URL.replace("/logistics", "/data-catalog"), headers=token(role), timeout=5).status_code == 403
+
+
 def test_metriques_prometheus():
     r = httpx.get(f"{DIRECT}/metrics", timeout=5)
     assert r.status_code == 200 and "http_requests_total" in r.text

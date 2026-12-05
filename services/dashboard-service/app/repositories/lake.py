@@ -99,3 +99,37 @@ def _read_consumption(table: str, columns: list[str], filters: list | None) -> l
     except Exception as e:  # MinIO arrêté, réseau, identifiants
         log.warning("Lake injoignable (%s) : %s", uri, e)
         return None
+
+
+# Catalogue de données (metadata/data_catalog, écrit par data_catalog.py à la fin de chaque passage du pipeline).
+CATALOG_COLUMNS = ["dataset_name", "zone", "path", "source_service", "business_owner", "technical_owner",
+                   "description", "pii_fields", "row_count", "delta_version", "last_updated_at", "catalog_updated_at"]
+CATALOG_CACHE_SECONDS = 30
+_catalog_cache: tuple[float, list | None] | None = None
+
+
+def data_catalog() -> list[dict] | None:
+    """Une ligne par jeu de données du lake, ou None si le catalogue n'est pas lisible (lake arrêté, pas encore écrit)."""
+    global _catalog_cache
+    now = time.monotonic()
+    if _catalog_cache and now - _catalog_cache[0] < CATALOG_CACHE_SECONDS:
+        return _catalog_cache[1]
+    result = _read_catalog()
+    _catalog_cache = (now, result)
+    return result
+
+
+def _read_catalog() -> list[dict] | None:
+    if not settings.lake_access_key:
+        return None
+    uri = f"s3://{settings.lake_bucket}/{settings.lake_catalog_path}"
+    try:
+        dt = DeltaTable(uri, storage_options=_storage_options())
+        return dt.to_pyarrow_table(columns=CATALOG_COLUMNS, engine="datafusion").to_pylist()
+    except TableNotFoundError:
+        log.info("Catalogue absent du lake (%s) : le pipeline ne l'a pas encore écrit", uri)
+        return None
+    except Exception as e:  # MinIO arrêté, réseau, identifiants
+        log.warning("Lake injoignable (%s) : %s", uri, e)
+        return None
+

@@ -6,6 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
+from prometheus_client import Gauge
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.routers import catalog
@@ -18,6 +19,10 @@ log = logging.getLogger("catalog-service")
 # Scheduler for batch export
 scheduler = BackgroundScheduler(timezone="UTC")
 
+# Même métrique que les autres services (page « Données », alerte TaskLate) : heure de la dernière réussite.
+TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
+                          "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
+
 
 def run_catalog_export():
     """Background job to export catalog to MinIO."""
@@ -27,6 +32,7 @@ def run_catalog_export():
     try:
         from app.batch.catalog_raw_export import export_products
         count = export_products()
+        TASK_LAST_SUCCESS.labels("catalog_export").set_to_current_time()
         log.info("Scheduled catalog export completed: %d products", count)
     except Exception as e:
         log.exception("Scheduled catalog export failed: %s", e)
@@ -51,6 +57,8 @@ async def lifespan(app: FastAPI):
                     id="catalog_export", name="Catalog Raw Export",
                     max_instances=1, coalesce=True
                 )
+                # Rattrapage au démarrage : une machine en veille à 2 h (Codespace) manquerait l'export de la nuit.
+                scheduler.add_job(run_catalog_export, id="catalog_export_startup", name="Catalog Raw Export (démarrage)")
                 scheduler.start()
                 log.info("Catalog export scheduler started: %s", cron_expr)
         except Exception as e:

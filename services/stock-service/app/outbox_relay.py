@@ -34,6 +34,9 @@ PUBLISHED = Counter("outbox_events_published_total", "Événements publiés dans
 FAILURES = Counter("outbox_publish_failures_total", "Lots non publiés (Kafka ou PostgreSQL indisponible)")
 PENDING = Gauge("outbox_pending_events", "Événements en attente de publication dans inventory.outbox")
 LAST_SUCCESS = Gauge("outbox_last_success_timestamp_seconds", "Horodatage du dernier lot publié")
+# Même métrique que les autres services (page « Données », alerte TaskLate) : dernière purge réussie.
+TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
+                          "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
 
 def make_producer() -> Producer:
@@ -109,6 +112,7 @@ def run(producer=None) -> None:
                         last_purge = time.time()          # noté avant : en cas d'échec, pas de nouvel essai immédiat
                         with conn.transaction():
                             purged = purge_published(conn)
+                        TASK_LAST_SUCCESS.labels("outbox_purge").set_to_current_time()
                         if purged:
                             log.info("%d événement(s) publié(s) depuis plus de %s supprimé(s)", purged, RETENTION)
                         last_purge = time.time()

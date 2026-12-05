@@ -3,6 +3,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- Une table utilisée en continu (relais, services) peut retenir un verrou : échouer au bout de 10 s avec un
+-- message clair plutôt qu'attendre sans fin. Arrêter alors le service concerné et relancer la migration.
+SET LOCAL lock_timeout = '10s';
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'analytics_svc') THEN
     CREATE ROLE analytics_svc LOGIN;

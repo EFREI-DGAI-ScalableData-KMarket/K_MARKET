@@ -2,6 +2,7 @@
 package com.kmarket.ordersservice.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kmarket.ordersservice.metrics.TaskHeartbeat;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.UploadObjectArgs;
@@ -9,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -39,6 +42,7 @@ public class OrdersRawExportJob {
     private final JdbcTemplate jdbcTemplate;
     private final MinioClient minioClient;
     private final ObjectMapper objectMapper;
+    private final TaskHeartbeat heartbeat;
 
     @Value("${minio.bucket:kmarket-lake}")
     private String bucket;
@@ -52,6 +56,25 @@ public class OrdersRawExportJob {
      * - orders.order_items
      * - orders.customers (without sensitive auth data)
      */
+    /**
+     * Rattrapage au démarrage : l'export est planifié la nuit (2 h UTC), mais une machine éteinte ou en veille
+     * à cette heure-là (Codespace) le manquerait sans que rien ne le refasse. Un export complet au démarrage
+     * garantit un instantané récent. Dans un fil à part : MinIO absent (CI, make up sans le lake) ne bloque
+     * pas le démarrage, l'échec est seulement journalisé.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void exportOnStartup() {
+        Thread thread = new Thread(() -> {
+            try {
+                exportOrders();
+            } catch (Exception e) {
+                log.warn("Export de rattrapage au démarrage impossible (MinIO injoignable ?) : {}", e.getMessage());
+            }
+        }, "orders-export-startup");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     @Scheduled(
             cron = "${batch.export.cron:0 */10 * * * *}",
             zone = "UTC"
@@ -114,6 +137,7 @@ public class OrdersRawExportJob {
         // 4. Write manifest after all exports succeed
         writeManifest(date, runId, ordersCount, itemsCount, customersCount);
 
+        heartbeat.success("orders_export");
         log.info(
                 "Orders Raw batch completed: runId={}, orders={}, items={}, customers={}",
                 runId,

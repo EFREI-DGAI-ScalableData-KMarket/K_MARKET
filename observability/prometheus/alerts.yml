@@ -50,6 +50,19 @@ groups:
         annotations:
           summary: "{{ $labels.job }} : p95 au-dessus de 500 ms"
 
+      # Tâches planifiées (page « Données ») : dernière réussite trop ancienne. Exports : quotidiens (2 h UTC)
+      # + rattrapage au démarrage ; pipeline du lake : toutes les 10 min ; réconciliation : toutes les minutes.
+      - alert: TaskLate
+        expr: >-
+          (time() - kmarket_task_last_success_timestamp_seconds{task=~"orders_export|catalog_export|warehouses_export"} > 26 * 3600)
+          or (time() - kmarket_task_last_success_timestamp_seconds{task="lake_pipeline"} > 1800)
+          or (time() - kmarket_task_last_success_timestamp_seconds{task="saga_reconciler"} > 300)
+          or (time() - kmarket_task_last_success_timestamp_seconds{task="outbox_purge"} > 3 * 3600)
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Tâche planifiée {{ $labels.task }} en retard (dernière réussite trop ancienne)"
+
       - alert: OutboxBacklog
         expr: outbox_pending_events > 100
         for: 30s

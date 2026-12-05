@@ -10,6 +10,7 @@ import { LoginPage } from '../pages/LoginPage';
 import { AccessDenied } from '../pages/AccessDenied';
 import { OverviewPage } from '../features/overview/OverviewPage';
 import { ObservabilityPage } from '../features/observability/ObservabilityPage';
+import { DataPage } from '../features/data/DataPage';
 import { LogisticsPage } from '../features/logistics/LogisticsPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
 import { ShopLayout } from '../features/shop/ShopLayout';
@@ -95,6 +96,7 @@ export const router = createBrowserRouter([
       { path: 'commandes', element: guard('orders', <OrdersPage />) },
       { path: 'catalogue', element: guard('catalog', <CatalogPage />) },
       { path: 'logistique', element: guard('logistics', <LogisticsPage />) },
+      { path: 'donnees', element: guard('data', <DataPage />) },
       { path: 'observabilite', element: guard('observability', <ObservabilityPage />) },
       { path: 'acces', element: guard('access', <AccessPage />) },
     ],

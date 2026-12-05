@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
+from prometheus_client import Gauge, start_http_server
 
 logging.basicConfig(
     level=logging.INFO,
@@ -35,6 +36,11 @@ PIPELINE_SCHEDULE = os.getenv("PIPELINE_SCHEDULE", "*/10 * * * *")  # Every 10 m
 SPARK_MASTER = os.getenv("SPARK_MASTER", "spark://spark-master:7077")
 SPARK_SUBMIT = os.getenv("SPARK_SUBMIT", "/opt/spark/bin/spark-submit")
 JOBS_PATH = os.getenv("JOBS_PATH", "/opt/spark/jobs/batch")
+METRICS_PORT = int(os.getenv("METRICS_PORT", "9102"))
+
+# Même métrique que les services (page « Données », alerte TaskLate) : dernier passage complet du pipeline.
+TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
+                          "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
 # Spark configuration for Delta Lake
 SPARK_CONF = [
@@ -127,6 +133,7 @@ def run_pipeline():
         success_count += 1
     
     elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
+    TASK_LAST_SUCCESS.labels("lake_pipeline").set_to_current_time()
     
     log.info("="*60)
     log.info(
@@ -153,7 +160,8 @@ def main():
         log.info("Exiting.")
         sys.exit(0)
     
-    log.info("Pipeline scheduler starting")
+    start_http_server(METRICS_PORT)
+    log.info("Pipeline scheduler starting (métriques sur :%d/metrics)", METRICS_PORT)
     log.info("Schedule: %s", PIPELINE_SCHEDULE)
     log.info("Spark master: %s", SPARK_MASTER)
     

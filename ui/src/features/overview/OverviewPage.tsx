@@ -328,7 +328,8 @@ function Kpi({
   selected: boolean;
   onClick: () => void;
 }) {
-  const tone = warn ? 'border-warn-bg bg-warn-bg text-warn' : 'border-line bg-surface';
+  // Seule la carte du taux de rupture l'utilise : rouge comme « en rupture » partout ailleurs.
+  const tone = warn ? 'border-bad-bg bg-bad-bg text-bad' : 'border-line bg-surface';
   return (
     <button
       type="button"
@@ -337,10 +338,10 @@ function Kpi({
       aria-controls="kpi-detail"
       className={`flex min-h-[150px] cursor-pointer flex-col items-start gap-2 rounded-[22px] border p-5 text-left font-[inherit] text-ink transition-shadow hover:shadow-md ${tone} ${selected ? 'ring-2 ring-accent' : ''}`}
     >
-      <span className={`text-sm font-semibold ${warn ? 'text-warn' : 'text-muted'}`}>{label}</span>
-      <span className={`mt-auto text-[40px] leading-none font-extrabold tracking-tight ${warn ? 'text-warn' : ''}`}>{value}</span>
+      <span className={`text-sm font-semibold ${warn ? 'text-bad' : 'text-muted'}`}>{label}</span>
+      <span className={`mt-auto text-[40px] leading-none font-extrabold tracking-tight ${warn ? 'text-bad' : ''}`}>{value}</span>
       {delta}
-      <span className={`text-xs ${warn ? 'font-semibold text-warn' : 'text-muted'}`}>{hint}</span>
+      <span className={`text-xs ${warn ? 'font-semibold text-bad' : 'text-muted'}`}>{hint}</span>
     </button>
   );
 }

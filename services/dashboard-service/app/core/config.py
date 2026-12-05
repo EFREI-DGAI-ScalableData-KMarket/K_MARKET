@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     lake_access_key: str = ""
     lake_secret_key: str = ""
     lake_sales_hourly_path: str = "consumption/sales_hourly"
+    lake_catalog_path: str = "metadata/data_catalog"
 
 
 settings = Settings()

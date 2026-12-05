@@ -3,7 +3,7 @@ import { useProductsByIds } from '../catalog/api';
 import { useDashboardSummary } from '../overview/api';
 import { StockAlertItem } from '../overview/StockAlertItem';
 import { useOutOfStock } from '../overview/stockout';
-import { Notice } from '../../ui/ui';
+import { Badge, Notice } from '../../ui/ui';
 import { ProductStockPanel } from './ProductStockPanel';
 
 /**
@@ -45,6 +45,23 @@ export function StockRisks() {
         <p className="m-0 text-sm text-muted">Aucun produit en rupture ni sur le point de l'être.</p>
       ) : (
         <ul className="m-0 grid max-h-[340px] list-none grid-cols-1 gap-2 overflow-y-auto p-0 lg:grid-cols-2">
+          {/* En rupture d'abord : le cas le plus grave. */}
+          {empty.map((p) => (
+            <li key={`z${p.product_id}`}>
+              <button
+                type="button"
+                onClick={() => setOpen({ id: p.product_id, name: p.name })}
+                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-bad-bg px-4 py-3 text-left font-[inherit] text-ink hover:ring-2 hover:ring-bad hover:ring-inset"
+              >
+                {p.image_url && <img src={p.image_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-semibold">{p.name}</span>
+                  <span className="text-xs text-muted">En rupture · plus aucune unité dans les entrepôts</span>
+                </div>
+                <Badge tone="bad">Rupture</Badge>
+              </button>
+            </li>
+          ))}
           {alerts.map((a) => {
             const p = byId.get(a.product_id);
             return (
@@ -56,22 +73,6 @@ export function StockRisks() {
               />
             );
           })}
-          {empty.map((p) => (
-            <li key={`z${p.product_id}`}>
-              <button
-                type="button"
-                onClick={() => setOpen({ id: p.product_id, name: p.name })}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-warn-bg px-4 py-3 text-left font-[inherit] text-ink hover:ring-2 hover:ring-warn hover:ring-inset"
-              >
-                {p.image_url && <img src={p.image_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-semibold">{p.name}</span>
-                  <span className="text-xs text-muted">En rupture · plus aucune unité dans les entrepôts</span>
-                </div>
-                <span className="text-sm font-bold text-warn">0</span>
-              </button>
-            </li>
-          ))}
         </ul>
       )}
       {open && <ProductStockPanel productId={open.id} name={open.name} onClose={() => setOpen(null)} />}

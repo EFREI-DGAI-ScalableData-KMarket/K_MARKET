@@ -12,6 +12,9 @@
 
 BEGIN;
 
+-- Une table utilisée en continu (relais, services) peut retenir un verrou : échouer au bout de 10 s avec un
+-- message clair plutôt qu'attendre sans fin. Arrêter alors le service concerné et relancer la migration.
+SET LOCAL lock_timeout = '10s';
 CREATE TABLE IF NOT EXISTS orders.outbox (
     id           BIGSERIAL PRIMARY KEY,
     topic        TEXT        NOT NULL,

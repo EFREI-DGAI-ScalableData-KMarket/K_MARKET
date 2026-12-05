@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 from minio import Minio
+from prometheus_client import Gauge
 from psycopg.rows import dict_row
 
 from app.core.config import settings
@@ -28,6 +29,9 @@ from app.core.config import settings
 log = logging.getLogger("warehouses-raw-export")
 
 BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
+# Même métrique que les autres services (page « Données », alerte TaskLate) : heure de la dernière réussite.
+TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
+                          "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 EXPORT_HOUR_UTC = int(os.getenv("WAREHOUSES_EXPORT_HOUR_UTC", "2"))
 RETRY_SECONDS = 600                     # export raté (MinIO pas lancé) : nouvel essai 10 min plus tard
 
@@ -70,6 +74,7 @@ def export_warehouses() -> int:
                 "status": "complete"}
     _put(client, f"raw/inventory/_manifests/snapshot_date={snapshot_date}/run_{run_id}.json",
          json.dumps(manifest).encode(), "application/json")
+    TASK_LAST_SUCCESS.labels("warehouses_export").set_to_current_time()
     log.info("export des entrepôts : %d lignes, run_id=%s", len(rows), run_id)
     return len(rows)
 
