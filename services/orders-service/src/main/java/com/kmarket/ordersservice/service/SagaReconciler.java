@@ -3,6 +3,7 @@ package com.kmarket.ordersservice.service;
 import com.kmarket.ordersservice.domain.OrderStatus;
 import com.kmarket.ordersservice.entity.Order;
 import com.kmarket.ordersservice.metrics.TaskHeartbeat;
+import com.kmarket.ordersservice.security.AuditLog;
 import com.kmarket.ordersservice.repository.OrderRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -82,6 +83,7 @@ public class SagaReconciler {
             try {
                 outcome = orderService.reconcile(id);
                 log.info("Réconciliation de la commande {} : {}", id, outcome);
+                AuditLog.system("reconcileOrder", "commande#" + id, "statut atteint : " + outcome);
             } catch (RuntimeException ex) {          // base ou service injoignable : nouvel essai au tour suivant
                 outcome = "error";
                 log.warn("Réconciliation de la commande {} impossible : {}", id, ex.getMessage());

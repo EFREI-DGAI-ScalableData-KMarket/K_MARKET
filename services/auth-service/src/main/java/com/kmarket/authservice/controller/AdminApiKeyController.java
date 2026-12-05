@@ -1,5 +1,8 @@
 package com.kmarket.authservice.controller;
 
+import com.kmarket.authservice.security.AuditLog;
+import org.springframework.security.core.Authentication;
+
 import com.kmarket.authservice.service.AuthService;
 import com.kmarket.authservice.service.AuthService.ApiKeyCreation;
 import com.kmarket.authservice.dto.ApiKeyCreatedResponse;
@@ -34,14 +37,17 @@ public class AdminApiKeyController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiKeyCreatedResponse createApiKey(@Valid @RequestBody CreateApiKeyRequest request) {
+    public ApiKeyCreatedResponse createApiKey(Authentication authentication, @Valid @RequestBody CreateApiKeyRequest request) {
         ApiKeyCreation created = authService.createApiKey(request);
+        AuditLog.record(authentication, "createApiKey", "clé#" + created.apiKey().getId(),
+                "nom=" + request.name() + ", rôle#" + request.roleId());
         return ApiKeyCreatedResponse.from(created.apiKey(), created.clearKey());
     }
 
     @DeleteMapping("/{key_id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revokeApiKey(@PathVariable("key_id") Integer keyId) {
+    public void revokeApiKey(Authentication authentication, @PathVariable("key_id") Integer keyId) {
         authService.revokeApiKey(keyId);
+        AuditLog.record(authentication, "revokeApiKey", "clé#" + keyId, "");
     }
 }

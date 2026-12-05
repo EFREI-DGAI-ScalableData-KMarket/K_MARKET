@@ -76,6 +76,9 @@ export type DatasetEntry = {
   technical_owner: string | null;
   description: string | null;
   pii_fields: string | null;
+  /** json : dossier raw (fichiers tels qu'ils arrivent, sans version Delta) */
+  format: 'delta' | 'json';
+  file_count: number | null;
   row_count: number | null;
   delta_version: number | null;
   last_updated_at: string | null;

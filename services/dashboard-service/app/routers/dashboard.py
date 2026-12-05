@@ -33,7 +33,7 @@ def get_logistics():
 
 @router.get("/dashboard/data-catalog", response_model=DataCatalog, dependencies=[DATA])
 def get_data_catalog():
-    """Catalogue du lake : zone, source, responsables, données personnelles, lignes, version Delta, mise à jour."""
+    """Catalogue du lake (4 zones) : zone, source, responsables, données personnelles, lignes ou fichiers, version, mise à jour."""
     rows = lake.data_catalog()
     if rows is None:
         return {"status": "unavailable", "datasets": []}

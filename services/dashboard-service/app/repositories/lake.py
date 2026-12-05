@@ -103,7 +103,8 @@ def _read_consumption(table: str, columns: list[str], filters: list | None) -> l
 
 # Catalogue de données (metadata/data_catalog, écrit par data_catalog.py à la fin de chaque passage du pipeline).
 CATALOG_COLUMNS = ["dataset_name", "zone", "path", "source_service", "business_owner", "technical_owner",
-                   "description", "pii_fields", "row_count", "delta_version", "last_updated_at", "catalog_updated_at"]
+                   "description", "pii_fields", "format", "file_count", "row_count", "delta_version",
+                   "last_updated_at", "catalog_updated_at"]
 CATALOG_CACHE_SECONDS = 30
 _catalog_cache: tuple[float, list | None] | None = None
 
@@ -125,7 +126,10 @@ def _read_catalog() -> list[dict] | None:
     uri = f"s3://{settings.lake_bucket}/{settings.lake_catalog_path}"
     try:
         dt = DeltaTable(uri, storage_options=_storage_options())
-        return dt.to_pyarrow_table(columns=CATALOG_COLUMNS, engine="datafusion").to_pylist()
+        rows = dt.to_pyarrow_table(engine="datafusion").to_pylist()
+        # Toutes les colonnes puis celles attendues : un catalogue écrit par une version plus ancienne du pipeline
+        # (sans format ni file_count) reste lisible jusqu'au passage suivant.
+        return [{c: r.get(c) for c in CATALOG_COLUMNS} | {"format": r.get("format") or "delta"} for r in rows]
     except TableNotFoundError:
         log.info("Catalogue absent du lake (%s) : le pipeline ne l'a pas encore écrit", uri)
         return None

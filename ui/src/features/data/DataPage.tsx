@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { Badge, Notice } from '../../ui/ui';
 import { TASKS, taskState, useDataCatalog, useTaskHeartbeats, type DatasetEntry, type TaskStatus } from './api';
@@ -9,6 +10,9 @@ import { TASKS, taskState, useDataCatalog, useTaskHeartbeats, type DatasetEntry,
  *    C'est le catalogue de données demandé par le sujet (volet 2), lu dans metadata/data_catalog.
  */
 export function DataPage() {
+  // Filtre du catalogue par zone : un clic sur une carte, un second clic sur la même carte remet tout.
+  const [zone, setZone] = useState<string | null>(null);
+  const catalog = useDataCatalog();
   return (
     <section className="flex flex-col gap-5">
       <div>
@@ -16,8 +20,8 @@ export function DataPage() {
         <p className="m-0 text-sm text-muted">Tâches planifiées et catalogue du data lake (MinIO, bucket kmarket-lake)</p>
       </div>
       <Tasks />
-      <Zones />
-      <Catalog />
+      <Zones selected={zone} counts={countByZone(catalog.data?.datasets)} onSelect={(z) => setZone((cur) => (cur === z ? null : z))} />
+      <Catalog catalog={catalog} zone={zone} onClear={() => setZone(null)} />
     </section>
   );
 }
@@ -104,36 +108,63 @@ const ZONES = [
   { zone: 'consumption', label: 'Consumption', text: "Agrégats prêts à lire : ventes par heure (« hier »), historique des entrepôts." },
 ];
 
-/** Les quatre zones, dans l'ordre du pipeline : la carte du lake. */
-function Zones() {
+const countByZone = (datasets?: DatasetEntry[]) =>
+  (datasets ?? []).reduce<Record<string, number>>((acc, d) => ({ ...acc, [d.zone]: (acc[d.zone] ?? 0) + 1 }), {});
+
+/** Les quatre zones, dans l'ordre du pipeline : la carte du lake, et le filtre du catalogue. */
+function Zones({ selected, counts, onSelect }: { selected: string | null; counts: Record<string, number>; onSelect: (zone: string) => void }) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {ZONES.map((z, i) => (
-        <div key={z.zone} className="flex flex-col gap-1 rounded-2xl border border-line bg-surface p-4">
-          <span className="text-xs font-bold text-muted">
-            {i + 1}. <code>{z.zone}/</code>
-          </span>
-          <span className="font-bold">{z.label}</span>
-          <span className="text-xs text-muted">{z.text}</span>
-        </div>
-      ))}
+      {ZONES.map((z, i) => {
+        const on = selected === z.zone;
+        return (
+          <button
+            key={z.zone}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onSelect(z.zone)}
+            className={`flex cursor-pointer flex-col gap-1 rounded-2xl border bg-surface p-4 text-left font-[inherit] text-ink transition-colors hover:bg-surface-2 ${
+              on ? 'border-accent ring-2 ring-accent ring-inset' : 'border-line'
+            }`}
+          >
+            <span className="flex items-center justify-between text-xs font-bold text-muted">
+              <span>
+                {i + 1}. <code>{z.zone}/</code>
+              </span>
+              <span>{counts[z.zone] ?? 0} jeu{(counts[z.zone] ?? 0) > 1 ? 'x' : ''}</span>
+            </span>
+            <span className="font-bold">{z.label}</span>
+            <span className="text-xs text-muted">{z.text}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 const ZONE_TONE: Record<string, 'neutral' | 'info' | 'ok' | 'warn'> = { raw: 'neutral', staging: 'info', curated: 'ok', consumption: 'warn' };
 
-function Catalog() {
-  const catalog = useDataCatalog();
+function Catalog({ catalog, zone, onClear }: { catalog: ReturnType<typeof useDataCatalog>; zone: string | null; onClear: () => void }) {
   const data = catalog.data;
+  const rows = (data?.datasets ?? []).filter((d) => zone === null || d.zone === zone);
   const as = data?.datasets.find((d) => d.catalog_updated_at)?.catalog_updated_at;
   return (
     <section className="overflow-hidden rounded-[22px] border border-line bg-surface">
       <div className="flex flex-col gap-1 p-5 pb-3">
-        <h2 className="m-0 text-[17px] font-bold">Catalogue de données</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="m-0 text-[17px] font-bold">
+            Catalogue de données{zone ? ` — zone ${zone} (${rows.length})` : ''}
+          </h2>
+          {zone && (
+            <button type="button" onClick={onClear} className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-sm font-semibold text-accent underline">
+              Voir les 4 zones
+            </button>
+          )}
+        </div>
         <p className="m-0 text-xs text-muted">
-          Pour chaque jeu de données : d'où il vient, qui en est responsable, ses données personnelles et sa dernière mise à
-          jour (version Delta). Écrit par le pipeline à chaque passage (<code>metadata/data_catalog</code>)
+          Pour chaque jeu de données : d'où il vient, à qui s'adresser (rôle et compte), ses données personnelles et sa
+          dernière mise à jour. Cliquez une zone ci-dessus pour filtrer. Écrit par le pipeline à chaque passage
+          (<code>metadata/data_catalog</code>)
           {as ? `, dernier calcul ${formatRelative(as)}` : ''}.
         </p>
       </div>
@@ -145,7 +176,10 @@ function Catalog() {
           </Notice>
         )}
       </div>
-      {data?.status === 'ok' && (
+      {data?.status === 'ok' && rows.length === 0 && (
+        <p className="m-0 px-5 pb-5 text-sm text-muted">Aucun jeu de données décrit dans cette zone pour l'instant (prochain passage du pipeline).</p>
+      )}
+      {data?.status === 'ok' && rows.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
@@ -153,15 +187,15 @@ function Catalog() {
                 <th className="px-5 py-3 font-semibold">Jeu de données</th>
                 <th className="px-5 py-3 font-semibold">Zone</th>
                 <th className="px-5 py-3 font-semibold">Source</th>
-                <th className="px-5 py-3 font-semibold">Responsables</th>
+                <th className="px-5 py-3 font-semibold">À qui s'adresser</th>
                 <th className="px-5 py-3 font-semibold">Données personnelles</th>
-                <th className="px-5 py-3 text-right font-semibold">Lignes</th>
+                <th className="px-5 py-3 text-right font-semibold">Lignes / fichiers</th>
                 <th className="px-5 py-3 text-right font-semibold">Version</th>
                 <th className="px-5 py-3 font-semibold">Mis à jour</th>
               </tr>
             </thead>
             <tbody>
-              {data.datasets.map((d) => (
+              {rows.map((d) => (
                 <DatasetRow key={`${d.zone}/${d.dataset_name}`} d={d} />
               ))}
             </tbody>
@@ -173,6 +207,7 @@ function Catalog() {
 }
 
 function DatasetRow({ d }: { d: DatasetEntry }) {
+  const raw = d.format === 'json';
   const written = d.row_count !== null;
   return (
     <tr className="border-t border-line align-top">
@@ -186,17 +221,27 @@ function DatasetRow({ d }: { d: DatasetEntry }) {
       </td>
       <td className="px-5 py-3.5 text-muted">{d.source_service ?? '—'}</td>
       <td className="px-5 py-3.5 text-xs">
-        <div>{d.business_owner ?? '—'}</div>
-        <div className="text-muted">{d.technical_owner ?? ''}</div>
+        <div title="Responsable métier : ce que la donnée veut dire, sa qualité">{d.business_owner ?? '—'}</div>
+        <div className="text-muted" title="Responsable technique : le pipeline qui la produit">{d.technical_owner ? `tech. ${d.technical_owner}` : ''}</div>
       </td>
       <td className="px-5 py-3.5 text-xs">{d.pii_fields ?? '—'}</td>
-      <td className="px-5 py-3.5 text-right tabular-nums">{written ? d.row_count!.toLocaleString('fr-FR') : '—'}</td>
-      <td className="px-5 py-3.5 text-right tabular-nums">{d.delta_version !== null ? `v${d.delta_version}` : '—'}</td>
+      <td className="px-5 py-3.5 text-right tabular-nums">
+        {raw
+          ? d.file_count !== null
+            ? `${d.file_count.toLocaleString('fr-FR')} fichier${d.file_count > 1 ? 's' : ''}`
+            : '—'
+          : written
+            ? d.row_count!.toLocaleString('fr-FR')
+            : '—'}
+      </td>
+      <td className="px-5 py-3.5 text-right tabular-nums">
+        {raw ? <span className="text-xs text-muted">JSON, sans version</span> : d.delta_version !== null ? `v${d.delta_version}` : '—'}
+      </td>
       <td className="px-5 py-3.5">
         {d.last_updated_at ? (
           <span title={formatDateTime(d.last_updated_at)}>{formatRelative(d.last_updated_at)}</span>
         ) : (
-          <span className="text-xs text-muted">pas encore écrit</span>
+          <span className="text-xs text-muted">{raw ? 'aucun fichier' : 'pas encore écrit'}</span>
         )}
       </td>
     </tr>

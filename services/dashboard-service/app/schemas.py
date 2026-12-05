@@ -139,7 +139,9 @@ class DatasetEntry(BaseModel):
     technical_owner: str | None
     description: str | None
     pii_fields: str | None
-    row_count: int | None           # None : table pas encore écrite
+    format: Literal["delta", "json"]  # json : dossier raw (fichiers tels qu'ils arrivent, sans version)
+    file_count: int | None          # dossiers raw : nombre de fichiers de données
+    row_count: int | None           # None : table pas encore écrite (ou dossier raw)
     delta_version: int | None
     last_updated_at: datetime | None
     catalog_updated_at: datetime | None

@@ -81,6 +81,10 @@ assert rd_json("consumption/_reports/run_id=vide")[0]["status"] == "success"
 import data_catalog
 data_catalog.ROOT, data_catalog.CATALOG_PATH = ROOT, f"{ROOT}/metadata/data_catalog"
 cat = data_catalog.build_catalog(spark).collect()
-assert len(cat) == len(data_catalog.CATALOG_ENTRIES) and {r.zone for r in cat} == {"staging", "curated", "consumption"}
+assert len(cat) == len(data_catalog.CATALOG_ENTRIES) and {r.zone for r in cat} == {"raw", "staging", "curated", "consumption"}
+# Raw : dossiers JSON comptés par la liste des fichiers (les exports écrits plus haut sont là).
+raw = {r.path: r for r in cat if r.zone == "raw"}
+assert raw["raw/catalog/products"].file_count >= 1 and raw["raw/catalog/products"].last_updated_at is not None
+assert raw["raw/catalog/products"].format == "json" and raw["raw/catalog/products"].delta_version is None
 shutil.rmtree(ROOT, ignore_errors=True)
 print("OK : raw -> staging -> curated -> consumption (ventes et logistique)")

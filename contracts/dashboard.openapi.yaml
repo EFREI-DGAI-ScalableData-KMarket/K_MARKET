@@ -74,8 +74,9 @@ paths:
       summary: Page « Données » — catalogue du data lake
       description: >
         Rôles : admin, analyst. Catalogue écrit par le pipeline du lake à chaque passage
-        (metadata/data_catalog, Delta, data-pipeline/batch/data_catalog.py) : pour chaque jeu de données,
-        zone, service source, responsables, champs personnels, lignes, version Delta et date de mise à jour.
+        (metadata/data_catalog, Delta, data-pipeline/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
+        zone, service source, responsables (rôle et compte), champs personnels, lignes et version Delta (ou, pour
+        un dossier raw en JSON, nombre de fichiers) et date de mise à jour.
         Lake arrêté ou catalogue pas encore écrit : 200 avec status unavailable et une liste vide.
       operationId: getDataCatalog
       responses:
@@ -162,7 +163,7 @@ components:
           items:
             type: object
             required: [dataset_name, zone, path, source_service, business_owner, technical_owner, description,
-                       pii_fields, row_count, delta_version, last_updated_at, catalog_updated_at]
+                       pii_fields, format, file_count, row_count, delta_version, last_updated_at, catalog_updated_at]
             properties:
               dataset_name: { type: string }
               zone: { type: string, enum: [raw, staging, curated, consumption] }
@@ -172,6 +173,8 @@ components:
               technical_owner: { type: [string, "null"] }
               description: { type: [string, "null"] }
               pii_fields: { type: [string, "null"], description: "Champs personnels et leur traitement" }
+              format: { type: string, enum: [delta, json], description: "json : dossier raw (fichiers bruts, sans version Delta)" }
+              file_count: { type: [integer, "null"], description: "Dossiers raw : nombre de fichiers de données" }
               row_count: { type: [integer, "null"], description: "null : table pas encore écrite" }
               delta_version: { type: [integer, "null"] }
               last_updated_at: { type: [string, "null"], format: date-time }
