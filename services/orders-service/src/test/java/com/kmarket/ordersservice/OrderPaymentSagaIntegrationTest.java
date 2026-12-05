@@ -29,7 +29,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import java.time.Duration;
 /**
  * Integration tests for the payment leg of the {@code POST /orders} Saga, against a real
  * (Testcontainers) PostgreSQL. Covers: payment success -> paid (+ stock commit); decline ->
@@ -61,8 +61,6 @@ class OrderPaymentSagaIntegrationTest {
     private TestPaymentConfiguration.ControllablePaymentClient paymentClient;
     @Autowired
     private SagaReconciler reconciler;
-    @Autowired
-    private JdbcTemplate jdbc;
 
     private Integer customerId;
 
@@ -377,20 +375,19 @@ class OrderPaymentSagaIntegrationTest {
         int orderId = orderRepository.findAll().get(0).getId();
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("stock_reserved");
 
-        // Le paiement répond de nouveau. Commande trop récente (saga peut-être en cours) : pas touchée.
+        // Le paiement répond de nouveau. Commande plus récente que l'âge minimal (saga peut-être en cours) : pas touchée.
         paymentClient.captureOutcome.set(PaymentOutcome.SUCCEEDED);
-        assertThat(reconciler.reconcileStuckOrders()).isZero();
+        assertThat(reconciler.reconcileOlderThan(Duration.ofHours(1))).isZero();
 
-        // Bloquée depuis 10 minutes : reprise, jusqu'à paid.
-        jdbc.update("UPDATE orders.orders SET created_at = now() - interval '10 minutes' WHERE id = ?", orderId);
-        assertThat(reconciler.reconcileStuckOrders()).isEqualTo(1);
+        // Âge minimal atteint : reprise, jusqu'à paid.
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("paid");
         // Même clé de paiement que la première tentative : le service Paiement ne débite pas deux fois.
         assertThat(paymentClient.lastKey.get()).isEqualTo(PaymentClient.paymentKey(orderId));
         assertThat(stockClient.commitCalls.get()).isEqualTo(1);
 
         // Commande terminée : plus rien à reprendre.
-        assertThat(reconciler.reconcileStuckOrders()).isZero();
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isZero();
     }
 
     @Test
@@ -401,8 +398,7 @@ class OrderPaymentSagaIntegrationTest {
         int orderId = orderRepository.findAll().get(0).getId();
 
         paymentClient.captureOutcome.set(PaymentOutcome.DECLINED);
-        jdbc.update("UPDATE orders.orders SET created_at = now() - interval '10 minutes' WHERE id = ?", orderId);
-        assertThat(reconciler.reconcileStuckOrders()).isEqualTo(1);
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
 
         // Le stock réservé est rendu : il redevient vendable.
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("payment_failed");

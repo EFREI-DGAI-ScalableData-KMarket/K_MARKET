@@ -55,12 +55,21 @@ public class SagaReconciler {
         this.batchSize = batchSize;
     }
 
-    /** Un tour de réconciliation ; renvoie le nombre de commandes reprises (utile aux tests). */
+    /** Un tour de réconciliation ; renvoie le nombre de commandes reprises. */
     @Scheduled(fixedDelayString = "${orders.reconciler.poll-ms:60000}",
                initialDelayString = "${orders.reconciler.initial-delay-ms:60000}")
     public int reconcileStuckOrders() {
+        return reconcileOlderThan(minAge);
+    }
+
+    /**
+     * Reprend les commandes bloquées depuis plus de {@code age}. Séparé de la tâche planifiée pour les tests :
+     * on ne peut pas vieillir une commande en base ({@code created_at} fait partie de la clé référencée par
+     * {@code order_items}, table partitionnée), on choisit donc l'âge minimal à la place.
+     */
+    public int reconcileOlderThan(Duration age) {
         List<Integer> ids = orderRepository.findByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(
-                        STUCK, OffsetDateTime.now().minus(minAge), PageRequest.of(0, batchSize))
+                        STUCK, OffsetDateTime.now().minus(age), PageRequest.of(0, batchSize))
                 .stream().map(Order::getId).toList();
         for (Integer id : ids) {
             String outcome;
