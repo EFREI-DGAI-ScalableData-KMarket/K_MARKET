@@ -2,8 +2,11 @@ import { Badge, Notice } from '../../ui/ui';
 import { alertKey, useHealth, type Circuit, type Health, type PromAlert } from './api';
 
 /** Composants suivis (jobs de prometheus.yml). */
-/** http : API (débit, erreurs, latence) ; outbox : relais sans trafic HTTP (file d'attente) ; kafka : broker (débit, lag). */
-type Kind = 'http' | 'outbox' | 'kafka';
+/**
+ * http : API (débit, erreurs, latence) ; outbox : relais sans trafic HTTP (file d'attente) ; kafka : broker (débit) ;
+ * stream : job Spark (événements lus, latence, retard de lecture). Le statut vient des alertes portant le job de la ligne.
+ */
+type Kind = 'http' | 'outbox' | 'kafka' | 'stream';
 const COMPONENTS: { job: string; label: string; tech: string; kind: Kind }[] = [
   { job: 'gateway', label: 'API Gateway', tech: 'Traefik', kind: 'http' },
   { job: 'catalog-service', label: 'Service Catalogue', tech: 'GraphQL · MongoDB', kind: 'http' },
@@ -15,6 +18,8 @@ const COMPONENTS: { job: string; label: string; tech: string; kind: Kind }[] = [
   // Pas une API : il lit inventory.outbox et publie dans Kafka. Pas de débit HTTP, mais une file d'attente.
   { job: 'stock-outbox-relay', label: 'Relais outbox → Kafka', tech: 'profil « stream »', kind: 'outbox' },
   { job: 'kafka', label: 'Kafka', tech: 'broker · via kafka-exporter (profil « stream »)', kind: 'kafka' },
+  // Alertes StreamLag, StreamErrors, StreamSlow (job spark-realtime) : sans cette ligne, elles ne rendaient rien « Dégradé ».
+  { job: 'spark-realtime', label: 'Flux temps réel (Spark)', tech: 'Structured Streaming · make realtime', kind: 'stream' },
 ];
 
 /** Lien vers Grafana. Dans un Codespace, mettre l'URL transférée du port 3000 dans VITE_GRAFANA_URL. */
@@ -46,6 +51,21 @@ const STATUS_BADGE: Record<Status, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; la
   down: { tone: 'bad', label: 'Arrêté' },
   unknown: { tone: 'neutral', label: 'Inconnu' },
 };
+
+/**
+ * Flux Spark : événements lus par seconde, latence événement → base (p95 sur 5 min, cible 5 s) et retard de lecture
+ * dans Kafka (cible 1 000 messages). En rouge au-delà des seuils des alertes StreamSlow et StreamLag.
+ */
+function StreamFigures({ rate, p95, lag }: { rate?: number | null; p95?: number | null; lag?: number | null }) {
+  const has = (v?: number | null): v is number => v !== undefined && v !== null;
+  return (
+    <>
+      <span className="font-semibold text-ink">{has(rate) ? `${num(rate, 1)} évén./s` : '—'}</span> lus · latence p95{' '}
+      <span className={`font-semibold ${has(p95) && p95 > 5 ? 'text-bad' : 'text-ink'}`}>{has(p95) ? `${num(p95, 1)} s` : '—'}</span> · retard{' '}
+      <span className={`font-semibold ${has(lag) && lag > 1000 ? 'text-bad' : 'text-ink'}`}>{has(lag) ? num(lag, 0) : '—'}</span> message(s)
+    </>
+  );
+}
 
 /** Libellés des états Resilience4j (closed, open, half_open…). */
 const CIRCUIT_STATE: Record<string, { label: string; className: string }> = {
@@ -189,21 +209,23 @@ export function ObservabilityPage() {
                             {live ? `${num(h.outbox.get(r.job), 0)} événement(s) en attente dans l'outbox` : 'file inconnue'}
                           </span>
                         </td>
-                      ) : (
+                      ) : r.kind === 'kafka' ? (
                         <td colSpan={4} className="px-5 py-3.5 text-right text-muted">
                           {live ? (
                             <>
-                              <span className="font-semibold text-ink">{num(h.kafkaRate.get(r.job) ?? 0, 1)} msg/s</span> écrits ·{' '}
-                              {h.kafkaLag.has(r.job) ? (
-                                <>
-                                  retard des consommateurs <span className="font-semibold text-ink">{num(h.kafkaLag.get(r.job), 0)}</span> message(s)
-                                </>
-                              ) : (
-                                'aucun groupe de consommateurs'
-                              )}
+                              <span className="font-semibold text-ink">{num(h.kafkaRate.get(r.job) ?? 0, 1)} msg/s</span> écrits · retard de
+                              lecture suivi sur la ligne du flux Spark
                             </>
                           ) : (
                             'broker injoignable'
+                          )}
+                        </td>
+                      ) : (
+                        <td colSpan={4} className="px-5 py-3.5 text-right text-muted">
+                          {live ? (
+                            <StreamFigures rate={h.streamRate.get(r.job)} p95={h.streamP95.get(r.job)} lag={h.streamLag.get(r.job)} />
+                          ) : (
+                            'job arrêté (make realtime)'
                           )}
                         </td>
                       )}

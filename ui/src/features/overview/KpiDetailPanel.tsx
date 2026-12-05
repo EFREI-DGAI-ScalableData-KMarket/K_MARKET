@@ -68,6 +68,18 @@ function KpiChart({ card, live }: { card: Exclude<CardId, 'stockout'>; live?: Da
   );
 }
 
+/**
+ * Heure sous une barre. Hauteur fixe, même quand elle est masquée : sinon les barres des heures sans
+ * étiquette descendent plus bas que les autres. Toutes les heures sur écran large, une sur trois en dessous.
+ */
+function HourLabel({ hour }: { hour: number }) {
+  return (
+    <span className={`block h-[14px] shrink-0 text-center text-[10.5px] leading-[14px] text-muted tabular-nums ${hour % 3 ? 'invisible md:visible' : ''}`}>
+      {hour} h
+    </span>
+  );
+}
+
 function Legend() {
   return (
     <div className="flex gap-4 text-xs text-muted" aria-hidden="true">
@@ -102,11 +114,11 @@ function HoursChart({ kpi, hours }: { kpi: KpiName; hours: { hour: number; today
             title={`${h.hour} h – aujourd'hui : ${formatKpi(kpi, h.today)} · hier : ${formatKpi(kpi, h.yesterday)}`}
             className="flex h-full min-w-[18px] flex-1 flex-col items-center justify-end gap-1"
           >
-            <div className="flex h-full w-full items-end justify-center gap-px">
+            <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-px">
               <div className="w-1/2 max-w-3 rounded-t bg-line" style={{ height: `${((h.yesterday ?? 0) / max) * 100}%` }} />
               <div className="w-1/2 max-w-3 rounded-t bg-accent" style={{ height: `${((h.today ?? 0) / max) * 100}%` }} />
             </div>
-            <span className="text-[10.5px] text-muted tabular-nums">{h.hour % 3 === 0 ? `${h.hour} h` : ''}</span>
+            <HourLabel hour={h.hour} />
           </div>
         ))}
       </div>
@@ -158,7 +170,7 @@ function LineChart({ kpi, hours, label }: { kpi: KpiName; hours: Hour[]; label: 
               title={`${h.hour} h – aujourd'hui : ${formatKpi(kpi, h.today)} · hier : ${formatKpi(kpi, h.yesterday)}`}
               className="flex h-full min-w-0 flex-1 flex-col justify-end"
             >
-              <span className="text-center text-[10.5px] text-muted tabular-nums">{h.hour % 3 === 0 ? `${h.hour} h` : ''}</span>
+              <HourLabel hour={h.hour} />
             </div>
           ))}
         </div>
@@ -202,7 +214,7 @@ function BasketChart({ hours, average }: { hours: BasketHour[]; average: number 
               <div className="w-1/2 max-w-3 rounded-t bg-line" style={{ height: `${((h.yesterday ?? 0) / max) * 100}%` }} />
               <div className="w-1/2 max-w-3 rounded-t bg-accent" style={{ height: `${((h.today ?? 0) / max) * 100}%` }} />
             </div>
-            <span className="h-[14px] text-[10.5px] leading-[14px] text-muted tabular-nums">{h.hour % 3 === 0 ? `${h.hour} h` : ''}</span>
+            <HourLabel hour={h.hour} />
           </div>
         ))}
       </div>

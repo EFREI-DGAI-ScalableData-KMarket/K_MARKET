@@ -91,10 +91,10 @@ def run(producer=None) -> None:
            f"@{settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}")
     start_http_server(METRICS_PORT)
     log.info("Relais démarré (métriques sur :%d/metrics)", METRICS_PORT)
+    last_purge = 0.0          # hors de la boucle de reconnexion : une purge ratée n'est retentée qu'une heure après
     while True:
         try:
             with psycopg.connect(dsn, row_factory=dict_row) as conn:
-                last_purge = 0.0
                 while True:
                     try:
                         with conn.transaction():
@@ -106,6 +106,7 @@ def run(producer=None) -> None:
                     else:
                         time.sleep(IDLE_SLEEP_S)
                     if time.time() - last_purge > PURGE_EVERY_S:
+                        last_purge = time.time()          # noté avant : en cas d'échec, pas de nouvel essai immédiat
                         with conn.transaction():
                             purged = purge_published(conn)
                         if purged:

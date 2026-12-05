@@ -14,12 +14,14 @@ import com.kmarket.ordersservice.repository.OrderItemRepository;
 import com.kmarket.ordersservice.repository.OrderRepository;
 import com.kmarket.ordersservice.repository.OutboxEventRepository;
 import com.kmarket.ordersservice.service.OrderService;
+import com.kmarket.ordersservice.service.SagaReconciler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import java.util.List;
@@ -57,6 +59,10 @@ class OrderPaymentSagaIntegrationTest {
     private TestStockConfiguration.ControllableStockClient stockClient;
     @Autowired
     private TestPaymentConfiguration.ControllablePaymentClient paymentClient;
+    @Autowired
+    private SagaReconciler reconciler;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private Integer customerId;
 
@@ -357,5 +363,49 @@ class OrderPaymentSagaIntegrationTest {
         assertThat(orderRepository.count()).isEqualTo(1);
         // No extra events beyond the first create's three.
         assertThat(outboxEventRepository.count()).isEqualTo(3);
+    }
+
+    // ---------------------------------------------------------------------
+    // Réconciliation : une commande bloquée après une issue incertaine est reprise sans le client
+    // ---------------------------------------------------------------------
+
+    @Test
+    void reconciler_finishesOrderStuckAfterUncertainPayment_withoutSecondCharge() {
+        paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
+        assertThatThrownBy(() -> orderService.createOrder(UUID.randomUUID().toString(), oneItem()))
+                .isInstanceOf(ApiException.class);
+        int orderId = orderRepository.findAll().get(0).getId();
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("stock_reserved");
+
+        // Le paiement répond de nouveau. Commande trop récente (saga peut-être en cours) : pas touchée.
+        paymentClient.captureOutcome.set(PaymentOutcome.SUCCEEDED);
+        assertThat(reconciler.reconcileStuckOrders()).isZero();
+
+        // Bloquée depuis 10 minutes : reprise, jusqu'à paid.
+        jdbc.update("UPDATE orders.orders SET created_at = now() - interval '10 minutes' WHERE id = ?", orderId);
+        assertThat(reconciler.reconcileStuckOrders()).isEqualTo(1);
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("paid");
+        // Même clé de paiement que la première tentative : le service Paiement ne débite pas deux fois.
+        assertThat(paymentClient.lastKey.get()).isEqualTo(PaymentClient.paymentKey(orderId));
+        assertThat(stockClient.commitCalls.get()).isEqualTo(1);
+
+        // Commande terminée : plus rien à reprendre.
+        assertThat(reconciler.reconcileStuckOrders()).isZero();
+    }
+
+    @Test
+    void reconciler_releasesStockWhenRetriedPaymentIsDeclined() {
+        paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
+        assertThatThrownBy(() -> orderService.createOrder(UUID.randomUUID().toString(), oneItem()))
+                .isInstanceOf(ApiException.class);
+        int orderId = orderRepository.findAll().get(0).getId();
+
+        paymentClient.captureOutcome.set(PaymentOutcome.DECLINED);
+        jdbc.update("UPDATE orders.orders SET created_at = now() - interval '10 minutes' WHERE id = ?", orderId);
+        assertThat(reconciler.reconcileStuckOrders()).isEqualTo(1);
+
+        // Le stock réservé est rendu : il redevient vendable.
+        assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("payment_failed");
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
     }
 }

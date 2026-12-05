@@ -38,3 +38,17 @@ describe('attemptKey', () => {
     expect(attemptKey(43, cartA)).not.toBe(k);
   });
 });
+
+describe('errorResult : étape de la saga en cause', () => {
+  it('stock insuffisant, paiement refusé, issue inconnue', async () => {
+    const { errorResult } = await import('./checkout');
+    const { ApiError } = await import('../../api/http');
+    expect(errorResult(new ApiError(422, 'INSUFFICIENT_STOCK', '')).reason).toBe('stock');
+    expect(errorResult(new ApiError(422, 'PAYMENT_FAILED', '')).reason).toBe('payment');
+    const unknown = errorResult(new ApiError(502, 'UPSTREAM_ERROR', ''));
+    expect(unknown.reason).toBe('unknown');
+    expect(unknown.retry).toBe(true);
+    expect(errorResult(new TypeError('Failed to fetch')).reason).toBe('unknown');   // réseau coupé
+    expect(errorResult(new ApiError(400, 'BAD_REQUEST', 'x')).reason).toBe('other');
+  });
+});

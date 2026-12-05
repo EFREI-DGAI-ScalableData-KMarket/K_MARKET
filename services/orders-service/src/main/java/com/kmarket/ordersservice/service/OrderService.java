@@ -363,6 +363,24 @@ public class OrderService {
      *       → return as-is; the Saga has already reached a final decision.</li>
      * </ul>
      */
+    /**
+     * Réconciliation d'une commande bloquée ({@link SagaReconciler}) : fait exactement ce que ferait le
+     * client en rejouant sa clé, c'est-à-dire {@link #resumeSaga}. Sûr parce que chaque étape est
+     * idempotente : la réservation par {@code order_id}, le paiement par une clé dérivée de l'id
+     * ({@link PaymentClient#paymentKey}) ; un paiement déjà encaissé n'est jamais refait.
+     *
+     * @return le statut atteint : final ({@code paid}, {@code payment_failed}, {@code rejected}) ou
+     *         inchangé si l'issue est encore incertaine (nouvel essai au tour suivant)
+     */
+    public String reconcile(int orderId) {
+        try {
+            return resumeSaga(orderId).status();
+        } catch (ApiException ex) {
+            // 422 / 409 : la saga a atteint un état final (refus, compensation) ; 502 : toujours incertaine.
+            return orderRepository.findById(orderId).map(Order::getStatus).orElse("missing");
+        }
+    }
+
     private OrderResponse resumeSaga(int orderId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> ApiException.conflict(
