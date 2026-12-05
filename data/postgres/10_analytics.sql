@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS analytics.kpi_minute (
     orders_paid     INTEGER     NOT NULL CHECK (orders_paid >= 0),
     revenue_cents   BIGINT      NOT NULL CHECK (revenue_cents >= 0),
     payments_failed INTEGER     NOT NULL CHECK (payments_failed >= 0),
+    -- Commandes payées puis annulées (remboursées) : le net = payées − remboursées (docs/kpi-definitions.md)
+    orders_refunded INTEGER     NOT NULL DEFAULT 0 CHECK (orders_refunded >= 0),
+    refunded_cents  BIGINT      NOT NULL DEFAULT 0 CHECK (refunded_cents >= 0),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_kpi_minute_updated ON analytics.kpi_minute (updated_at);
@@ -48,6 +51,24 @@ CREATE TABLE IF NOT EXISTS analytics.warehouse_fill (
     measured_at     TIMESTAMPTZ  NOT NULL,          -- heure de l'événement le plus récent pris en compte
     near_full_since TIMESTAMPTZ,                    -- début de la saturation en cours ; NULL si normal
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Signal de vie du job temps réel, écrit toutes les 15 s même sans événement : l'écran distingue « aucune vente »
+-- (flux actif, rien à compter) de « flux arrêté » (plus de signal). Une ligne par job.
+CREATE TABLE IF NOT EXISTS analytics.stream_heartbeat (
+    job      TEXT        PRIMARY KEY,
+    alive_at TIMESTAMPTZ NOT NULL
+);
+
+-- Alertes d'activité (Vue d'ensemble) : échecs de paiement et pic de commandes, une ligne par type.
+-- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans spark/streaming/activity_alerts.py.
+CREATE TABLE IF NOT EXISTS analytics.activity_alerts (
+    kind       TEXT          PRIMARY KEY CHECK (kind IN ('payment_failures', 'order_spike')),
+    active     BOOLEAN       NOT NULL,
+    observed   INTEGER       NOT NULL CHECK (observed >= 0),   -- refus ou commandes sur 5 min
+    reference  NUMERIC(10,1) NOT NULL,                         -- % de refus, ou moyenne par 5 min de l'heure d'avant
+    raised_at  TIMESTAMPTZ   NOT NULL DEFAULT now(),           -- début de l'alerte en cours
+    updated_at TIMESTAMPTZ   NOT NULL DEFAULT now()
 );
 
 -- Moindre privilège : le job Spark écrit (sans DELETE ni création de table), l'API ne fait que lire.

@@ -174,6 +174,59 @@ class StockRestClientTest {
         server.verify();
     }
 
+    @Test
+    void createShipment_created_isDone_andSendsOnlyTheOrderId() {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        StockRestClient client = newClient(holder);
+
+        holder[0].expect(requestTo(BASE_URL + "/shipments"))
+                .andExpect(method(POST))
+                .andExpect(header("Authorization", "Bearer svc-token"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.content()
+                        .string("{\"order_id\":7}"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.CREATED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"id\":3,\"order_id\":7,\"warehouse_id\":1,\"status\":\"preparing\"}"));
+
+        assertThat(client.createShipment(7)).isEqualTo(StockOperationOutcome.DONE);
+        holder[0].verify();
+    }
+
+    @Test
+    void createShipment_conflict_isDone_becauseTheShipmentAlreadyExists() {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        StockRestClient client = newClient(holder);
+
+        holder[0].expect(requestTo(BASE_URL + "/shipments"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"CONFLICT\",\"message\":\"exists\"}"));
+
+        assertThat(client.createShipment(7)).isEqualTo(StockOperationOutcome.DONE);
+    }
+
+    @Test
+    void createShipment_notFound_isNotFound() {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        StockRestClient client = newClient(holder);
+
+        holder[0].expect(requestTo(BASE_URL + "/shipments")).andRespond(withResourceNotFound());
+
+        assertThat(client.createShipment(7)).isEqualTo(StockOperationOutcome.NOT_FOUND);
+    }
+
+    @Test
+    void commit_conflict_staysUncertain() {
+        // Only POST /shipments treats 409 as done: a 409 on commit (after a release) is ambiguous.
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        StockRestClient client = newClient(holder);
+
+        holder[0].expect(requestTo(BASE_URL + "/stock/commit"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.CONFLICT));
+
+        assertThat(client.commit(7)).isEqualTo(StockOperationOutcome.UNCERTAIN);
+    }
+
     private static OrderItem line(int productId, int quantity) {
         OrderItem item = new OrderItem();
         item.setProductId(productId);

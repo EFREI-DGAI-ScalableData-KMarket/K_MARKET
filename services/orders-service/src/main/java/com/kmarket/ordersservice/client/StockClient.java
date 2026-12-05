@@ -45,4 +45,17 @@ public interface StockClient {
      *         timeout/transport/ambiguous status
      */
     StockOperationOutcome release(int orderId);
+
+    /**
+     * Creates the order's shipment ({@code POST /shipments}, status {@code preparing}) when the
+     * order moves to {@code preparing}. No warehouse is sent: the Stock service picks the one
+     * holding the order's reservations.
+     *
+     * @param orderId the persisted order id
+     * @return {@link StockOperationOutcome#DONE} if the shipment was created or already exists
+     *         (HTTP 201 or 409, so a retry is safe), {@link StockOperationOutcome#NOT_FOUND} if the
+     *         order has no reservation (HTTP 404), or {@link StockOperationOutcome#UNCERTAIN} on
+     *         timeout/transport/any other status
+     */
+    StockOperationOutcome createShipment(int orderId);
 }

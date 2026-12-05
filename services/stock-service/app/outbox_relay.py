@@ -34,6 +34,9 @@ PUBLISHED = Counter("outbox_events_published_total", "Événements publiés dans
 FAILURES = Counter("outbox_publish_failures_total", "Lots non publiés (Kafka ou PostgreSQL indisponible)")
 PENDING = Gauge("outbox_pending_events", "Événements en attente de publication dans inventory.outbox")
 LAST_SUCCESS = Gauge("outbox_last_success_timestamp_seconds", "Horodatage du dernier lot publié")
+# Même métrique que les autres services (page « Données », alerte TaskLate) : dernière purge réussie.
+TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
+                          "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
 
 def make_producer() -> Producer:
@@ -91,10 +94,10 @@ def run(producer=None) -> None:
            f"@{settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}")
     start_http_server(METRICS_PORT)
     log.info("Relais démarré (métriques sur :%d/metrics)", METRICS_PORT)
+    last_purge = 0.0          # hors de la boucle de reconnexion : une purge ratée n'est retentée qu'une heure après
     while True:
         try:
             with psycopg.connect(dsn, row_factory=dict_row) as conn:
-                last_purge = 0.0
                 while True:
                     try:
                         with conn.transaction():
@@ -106,8 +109,10 @@ def run(producer=None) -> None:
                     else:
                         time.sleep(IDLE_SLEEP_S)
                     if time.time() - last_purge > PURGE_EVERY_S:
+                        last_purge = time.time()          # noté avant : en cas d'échec, pas de nouvel essai immédiat
                         with conn.transaction():
                             purged = purge_published(conn)
+                        TASK_LAST_SUCCESS.labels("outbox_purge").set_to_current_time()
                         if purged:
                             log.info("%d événement(s) publié(s) depuis plus de %s supprimé(s)", purged, RETENTION)
                         last_purge = time.time()

@@ -1,10 +1,19 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { getRoles } from '../../auth/auth';
 import { can, reservedTo } from '../../auth/permissions';
 import { Badge, Button, Notice, fieldClass } from '../../ui/ui';
 import { Locked } from '../../ui/Locked';
+import { OrderPanel } from '../orders/OrderPanel';
 import { useWarehouseNames } from '../stock/api';
-import { NEXT_STATUS, SHIPMENTS_PAGE_SIZE, useAdvanceShipment, useShipments, type ShipmentStatus } from './api';
+import {
+  NEXT_STATUS,
+  SHIPMENTS_PAGE_SIZE,
+  useAdvanceShipment,
+  useShipmentCount,
+  useShipments,
+  type ShipmentFilter,
+  type ShipmentStatus,
+} from './api';
 
 const STATUS: Record<ShipmentStatus, { label: string; tone: 'neutral' | 'info' | 'ok' }> = {
   preparing: { label: 'En préparation', tone: 'neutral' },
@@ -17,17 +26,31 @@ const ACTION: Partial<Record<ShipmentStatus, string>> = { preparing: 'Marquer ex
 const DATE_TIME = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const when = (iso: string | null) => (iso ? DATE_TIME.format(new Date(iso)) : '—');
 
+/** Cartes du haut, comme l'onglet Commandes : ce qu'il reste à faire, puis ce qui est terminé. Un clic filtre la liste. */
+const CARDS: { status: ShipmentStatus; label: string; hint: string; dot: string }[] = [
+  { status: 'preparing', label: 'À expédier', hint: 'en préparation : à remettre au transporteur', dot: 'bg-muted' },
+  { status: 'shipped', label: 'En route', hint: 'chez le transporteur : à marquer livrées', dot: 'bg-info' },
+  { status: 'delivered', label: 'Livrées', hint: 'terminées', dot: 'bg-ok' },
+];
+
 /**
- * Expéditions (GET /shipments, les plus récentes d'abord), filtrables, avec l'avancement du statut.
- * Sans le droit shipments.update (analyst), les boutons restent visibles mais grisés (D9).
+ * Expéditions (GET /shipments, les plus récentes d'abord), avec l'avancement du statut. Comptes, liste et filtres
+ * viennent tous du service Stock : ils sont toujours d'accord. Un clic sur une ligne ouvre la commande (articles à
+ * préparer, client, étapes). Sans le droit shipments.update (analyst), les boutons restent visibles mais grisés (D9).
  */
 export function ShipmentsTable() {
   const canAdvance = can(getRoles(), 'shipments.update');
-  const [warehouseId, setWarehouseId] = useState<number | null>(null);
-  const [status, setStatus] = useState<ShipmentStatus | null>(null);
-  const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState<ShipmentFilter>({ warehouseId: null, status: null });
+  const { warehouseId, status } = filter;
+  const [orderId, setOrderId] = useState<number | null>(null);
+  const closeOrder = useCallback(() => setOrderId(null), []);
+  // Un nouveau filtre repart de la première page.
+  const filterKey = `${warehouseId}|${status}`;
+  const [paging, setPaging] = useState({ key: filterKey, page: 0 });
+  const page = paging.key === filterKey ? paging.page : 0;
+  const setPage = (update: (p: number) => number) => setPaging({ key: filterKey, page: update(page) });
 
-  const shipments = useShipments({ warehouseId, status }, page);
+  const shipments = useShipments(filter, page);
   const names = useWarehouseNames(true);
   const nameOf = new Map(names.data?.map((w) => [w.id, w.name]));
   const advance = useAdvanceShipment();
@@ -37,11 +60,21 @@ export function ShipmentsTable() {
   const items = shipments.data?.items ?? [];
 
   return (
-    <section className="flex flex-col gap-4 rounded-[22px] border border-line bg-surface p-5">
+    <section id="expeditions" className="flex flex-col gap-4 rounded-[22px] border border-line bg-surface p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col">
           <h2 className="m-0 text-[17px] font-bold">Expéditions</h2>
-          <span className="text-xs text-muted">{shipments.data ? `${total} expédition${total > 1 ? 's' : ''}` : ' '}</span>
+          <span className="text-xs text-muted">
+            {shipments.data ? `${total.toLocaleString('fr-FR')} expédition${total > 1 ? 's' : ''}` : ' '}
+            {status && (
+              <>
+                {' · '}
+                <button type="button" className="cursor-pointer font-semibold text-accent underline" onClick={() => setFilter({ ...filter, status: null })}>
+                  voir toutes
+                </button>
+              </>
+            )}
+          </span>
         </div>
         <div className="flex flex-wrap gap-2">
           <label className="flex min-w-[180px] flex-col gap-1 text-xs font-semibold text-muted">
@@ -49,10 +82,7 @@ export function ShipmentsTable() {
             <select
               className={fieldClass}
               value={warehouseId ?? ''}
-              onChange={(e) => {
-                setWarehouseId(e.target.value ? Number(e.target.value) : null);
-                setPage(0);
-              }}
+              onChange={(e) => setFilter({ ...filter, warehouseId: e.target.value ? Number(e.target.value) : null })}
             >
               <option value="">Tous</option>
               {names.data?.map((w) => (
@@ -62,25 +92,19 @@ export function ShipmentsTable() {
               ))}
             </select>
           </label>
-          <label className="flex min-w-[160px] flex-col gap-1 text-xs font-semibold text-muted">
-            Statut
-            <select
-              className={fieldClass}
-              value={status ?? ''}
-              onChange={(e) => {
-                setStatus((e.target.value || null) as ShipmentStatus | null);
-                setPage(0);
-              }}
-            >
-              <option value="">Tous</option>
-              {(Object.keys(STATUS) as ShipmentStatus[]).map((s) => (
-                <option key={s} value={s}>
-                  {STATUS[s].label}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {CARDS.map((c) => (
+          <StatusCard
+            key={c.status}
+            {...c}
+            warehouseId={warehouseId}
+            active={status === c.status}
+            onClick={() => setFilter({ ...filter, status: status === c.status ? null : c.status })}
+          />
+        ))}
       </div>
 
       {shipments.error && <Notice tone="bad">{shipments.error.message}</Notice>}
@@ -118,9 +142,20 @@ export function ShipmentsTable() {
                 const next = NEXT_STATUS[s.status];
                 const busy = advance.isPending && advance.variables?.id === s.id;
                 return (
-                  <tr key={s.id} className="border-t border-line">
+                  <tr key={s.id} onClick={() => setOrderId(s.order_id)} className="cursor-pointer border-t border-line hover:bg-surface-2">
                     <td className="px-4 py-2.5 font-semibold">#{s.id}</td>
-                    <td className="px-4 py-2.5">#{s.order_id}</td>
+                    <td className="px-4 py-2.5">
+                      <button
+                        type="button"
+                        className="cursor-pointer font-semibold text-accent underline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOrderId(s.order_id);
+                        }}
+                      >
+                        #{s.order_id}
+                      </button>
+                    </td>
                     <td className="px-4 py-2.5">{nameOf.get(s.warehouse_id) ?? `#${s.warehouse_id}`}</td>
                     <td className="px-4 py-2.5">
                       <Badge tone={STATUS[s.status].tone}>{STATUS[s.status].label}</Badge>
@@ -134,7 +169,10 @@ export function ShipmentsTable() {
                           <Button
                             className="min-h-9 whitespace-nowrap px-3 text-sm"
                             disabled={!canAdvance || busy}
-                            onClick={() => advance.mutate({ id: s.id, status: next })}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              advance.mutate({ id: s.id, status: next });
+                            }}
                           >
                             {busy ? '…' : ACTION[s.status]}
                           </Button>
@@ -164,6 +202,36 @@ export function ShipmentsTable() {
           </Button>
         </nav>
       )}
+      {orderId !== null && <OrderPanel id={orderId} onClose={closeOrder} />}
     </section>
+  );
+}
+
+function StatusCard({
+  status,
+  label,
+  hint,
+  dot,
+  warehouseId,
+  active,
+  onClick,
+}: (typeof CARDS)[number] & { warehouseId: number | null; active: boolean; onClick: () => void }) {
+  const count = useShipmentCount(status, warehouseId);
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex cursor-pointer flex-col gap-1.5 rounded-[22px] border p-4 text-left font-[inherit] text-ink transition-colors ${
+        active ? 'border-accent bg-surface-2' : 'border-line bg-surface hover:bg-surface-2'
+      }`}
+    >
+      <span className="flex items-center gap-2 text-sm font-semibold text-muted">
+        <span aria-hidden="true" className={`size-2.5 rounded-full ${dot}`} />
+        {label}
+      </span>
+      <span className="text-[32px] leading-none font-extrabold tabular-nums">{count.data?.toLocaleString('fr-FR') ?? '…'}</span>
+      <span className="text-xs text-muted">{hint}</span>
+    </button>
   );
 }

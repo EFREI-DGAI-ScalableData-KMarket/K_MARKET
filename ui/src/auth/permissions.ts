@@ -24,6 +24,8 @@ export const TAB_ACCESS = {
   orders: ['admin', 'analyst', 'logistics'],
   catalog: ['admin', 'catalog_manager', 'analyst', 'logistics'],
   logistics: ['admin', 'analyst', 'logistics'],
+  // Tâches planifiées et catalogue du lake : exploitation et BI (comme GET /v1/dashboard/data-catalog).
+  data: ['admin', 'analyst'],
   observability: ['admin', 'analyst'],
   access: ['admin'],
 } satisfies Record<string, Role[]>;
@@ -35,6 +37,7 @@ export const TAB_LABELS: Record<Tab, string> = {
   orders: 'Commandes',
   catalog: 'Catalogue',
   logistics: 'Logistique',
+  data: 'Données',
   observability: 'Observabilité',
   access: 'Accès & rôles',
 };
@@ -55,7 +58,7 @@ export type Permission = keyof typeof RULES;
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   'catalog.write': 'Créer, modifier, archiver un produit',
-  'stock.update': 'Ajuster le stock',
+  'stock.update': 'Ajuster le stock, ajouter un produit dans un entrepôt',
   'warehouses.read': 'Voir le remplissage des entrepôts',
   'shipments.read': 'Voir les expéditions',
   'shipments.update': 'Faire avancer une expédition',

@@ -4,7 +4,7 @@ import { GESTION, SHOP_LOGIN, SHOP_ORDERS } from '../../app/paths';
 import { logout, useSession } from '../../auth/auth';
 import { useTheme } from '../../app/theme';
 import { Logo } from '../../ui/Logo';
-import { useCart } from './cart';
+import { cart, useCart } from './cart';
 
 /**
  * Boutique publique : en-tête (logo, thème, compte client, panier), contenu, pied de page avec l'accès à l'espace staff.
@@ -23,6 +23,7 @@ export function ShopLayout() {
   async function onLogout() {
     await logout();
     queryClient.clear(); // le visiteur suivant ne doit pas voir les données du client
+    cart.clear(); // ni son panier : il est gardé dans le navigateur (localStorage), pas dans le compte
     navigate('/', { replace: true });
   }
 

@@ -160,6 +160,15 @@ paths:
     patch:
       tags: [Orders]
       summary: Mettre à jour le statut (usage interne / logistique)
+      description: |
+        Rôles : admin, logistics.
+        - `preparing` : orders-service crée d'abord l'expédition dans le service Stock (`POST /shipments`,
+          entrepôt des réservations de la commande), puis passe la commande en `preparing`. Si Stock ne
+          confirme pas, la commande reste `paid` (503) ; rejouer est sans risque.
+        - `shipped`, `delivered` : refusés (409). Ils suivent l'expédition, que la logistique fait avancer
+          (`PATCH /shipments/{shipment_id}/status`) ; orders-service les applique depuis le topic
+          `inventory.shipment-status-changed`.
+        - Demander le statut actuel ne change rien (pas de nouvel événement).
       security:
         - bearerAuth: []
       parameters:
@@ -183,7 +192,12 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: "Transition de statut invalide (ex: delivered -> pending interdit)"
+          description: "Transition de statut invalide (ex: delivered -> pending), statut piloté par l'expédition (shipped, delivered), ou commande sans réservation de stock à expédier"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: "Service Stock indisponible : l'expédition n'est pas confirmée, la commande reste paid (code STOCK_UNAVAILABLE)"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

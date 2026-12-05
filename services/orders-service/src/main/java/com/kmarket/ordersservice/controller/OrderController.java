@@ -12,6 +12,7 @@ import com.kmarket.ordersservice.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import com.kmarket.ordersservice.security.AuditLog;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -104,7 +105,10 @@ public class OrderController {
 
         orderOwnership.assertCanCreateFor(authentication, request.customerId());
 
-        return orderService.createOrder(key, request);
+        OrderResponse order = orderService.createOrder(key, request);
+        if (order != null) AuditLog.record(authentication, "createOrder", "commande#" + order.id(),
+                "client#" + order.customerId() + ", total=" + order.totalCents() + ", statut=" + order.status());
+        return order;
     }
 
     /**
@@ -143,9 +147,12 @@ public class OrderController {
      */
     @PatchMapping("/{order_id}/status")
     public OrderResponse updateStatus(
+            Authentication authentication,
             @PathVariable("order_id") int orderId,
             @Valid @RequestBody OrderStatusUpdateRequest request) {
 
-        return orderService.updateStatus(orderId, request.status());
+        OrderResponse order = orderService.updateStatus(orderId, request.status());
+        if (order != null) AuditLog.record(authentication, "updateOrderStatus", "commande#" + orderId, "statut → " + order.status());
+        return order;
     }
 }

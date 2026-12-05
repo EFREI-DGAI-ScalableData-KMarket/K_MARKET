@@ -70,14 +70,27 @@ function outcomeUnknown(err: unknown): boolean {
   return err.status === 409 && err.code === 'CONFLICT';
 }
 
+/**
+ * Plafond du service Paiement de démonstration : il refuse tout encaissement au-dessus de 200 €
+ * (règle du sujet, `payment.limit-cents`). Sert à prévenir le client avant de payer et à expliquer le refus.
+ */
+export const PAYMENT_LIMIT_CENTS = 20_000;
+
+/**
+ * Étape de la saga qui a échoué, pour choisir le message et les choix proposés :
+ * stock (réservation refusée), payment (encaissement refusé, stock rendu), unknown (issue inconnue : la
+ * commande sera terminée par un rejeu ou par la réconciliation du serveur), other (autre refus).
+ */
+export type FailureReason = 'stock' | 'payment' | 'unknown' | 'other';
+
 /** Issue d'une commande, à afficher au client. */
-export type CheckoutFailure = { ok: false; message: string; retry: boolean };
+export type CheckoutFailure = { ok: false; message: string; retry: boolean; reason: FailureReason };
 export type CheckoutResult = { ok: true; order: Order } | CheckoutFailure;
 
 /** Message d'un refus définitif renvoyé en 201 lors d'un rejeu (la saga avait déjà conclu). */
 function refusedOrder(order: Order): CheckoutResult | null {
-  if (order.status === 'rejected') return { ok: false, retry: false, message: MESSAGES.INSUFFICIENT_STOCK };
-  if (order.status === 'payment_failed') return { ok: false, retry: false, message: MESSAGES.PAYMENT_FAILED };
+  if (order.status === 'rejected') return { ok: false, retry: false, reason: 'stock', message: MESSAGES.INSUFFICIENT_STOCK };
+  if (order.status === 'payment_failed') return { ok: false, retry: false, reason: 'payment', message: MESSAGES.PAYMENT_FAILED };
   return null;
 }
 
@@ -87,15 +100,17 @@ const MESSAGES = {
   STOCK_COMMIT_FAILED: 'Un problème est survenu après le paiement : votre paiement a été remboursé.',
   UNPROCESSABLE: "Un article de votre panier n'est plus disponible : retirez-le puis réessayez.",
   UNKNOWN:
-    "Le service de commande ne répond pas pour l'instant. Réessayez : si la commande a déjà été enregistrée, elle ne sera pas passée deux fois.",
+    "Nous n'avons pas encore la réponse du paiement. Rien ne sera débité deux fois : réessayez, ou retrouvez le résultat dans « Mes commandes » d'ici quelques minutes.",
 } as const;
 
-function errorResult(err: unknown): CheckoutResult {
-  if (outcomeUnknown(err)) return { ok: false, retry: true, message: MESSAGES.UNKNOWN };
+const REASONS: Partial<Record<string, FailureReason>> = { INSUFFICIENT_STOCK: 'stock', UNPROCESSABLE: 'stock', PAYMENT_FAILED: 'payment' };
+
+export function errorResult(err: unknown): CheckoutFailure {
+  if (outcomeUnknown(err)) return { ok: false, retry: true, reason: 'unknown', message: MESSAGES.UNKNOWN };
   const code = err instanceof ApiError ? err.code : '';
   const message =
     code in MESSAGES ? MESSAGES[code as keyof typeof MESSAGES] : err instanceof Error ? err.message : 'Commande impossible.';
-  return { ok: false, retry: false, message };
+  return { ok: false, retry: false, reason: REASONS[code] ?? 'other', message };
 }
 
 /**
@@ -118,7 +133,7 @@ export function usePlaceOrder() {
         });
         // Saga pas encore conclue (ne devrait pas arriver en 201) : même traitement qu'une issue inconnue.
         if (order.status === 'pending' || order.status === 'stock_reserved') {
-          return { ok: false, retry: true, message: MESSAGES.UNKNOWN };
+          return { ok: false, retry: true, reason: 'unknown', message: MESSAGES.UNKNOWN };
         }
         endAttempt();
         return refusedOrder(order) ?? { ok: true, order };

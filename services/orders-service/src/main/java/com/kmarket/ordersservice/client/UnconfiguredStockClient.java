@@ -34,4 +34,10 @@ public class UnconfiguredStockClient implements StockClient {
         log.warn("Stock service is not configured (set STOCK_BASE_URL): cannot release order {}", orderId);
         return StockOperationOutcome.UNCERTAIN;
     }
+
+    @Override
+    public StockOperationOutcome createShipment(int orderId) {
+        log.warn("Stock service is not configured (set STOCK_BASE_URL): cannot create the shipment of order {}", orderId);
+        return StockOperationOutcome.UNCERTAIN;
+    }
 }

@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatCents } from '../../lib/format';
 import { Button, Notice, fieldClass } from '../../ui/ui';
 import { useProducts, type ProductSummary } from '../catalog/api';
-import { cart } from './cart';
+import { cart, MAX_QUANTITY, useCart } from './cart';
 import { CATEGORIES, categoryLabel } from './labels';
 
 /** Catalogue public : produits actifs, filtre par catégorie et recherche (gardés dans l'URL, donc partageables). */
@@ -100,13 +100,13 @@ export function ShopHome() {
   );
 }
 
+/**
+ * Tuile produit. Le bouton lit la quantité dans le panier lui-même : « Dans le panier (2) » reste affiché tant que
+ * l'article y est, au lieu d'un « Ajouté ✓ » qui disparaîtrait et laisserait croire que l'ajout n'a pas marché.
+ */
 function ProductTile({ product: p }: { product: ProductSummary }) {
-  const [added, setAdded] = useState(false);
-  useEffect(() => {
-    if (!added) return;
-    const t = setTimeout(() => setAdded(false), 1500);
-    return () => clearTimeout(t);
-  }, [added]);
+  const inCart = useCart().find((l) => l.product_id === p.product_id)?.quantity ?? 0;
+  const full = inCart >= MAX_QUANTITY;
 
   return (
     <article className="flex flex-col overflow-hidden rounded-[22px] border border-line bg-surface">
@@ -120,14 +120,13 @@ function ProductTile({ product: p }: { product: ProductSummary }) {
       </Link>
       <div className="px-4 pb-4">
         <Button
-          variant="primary"
+          variant={inCart ? 'secondary' : 'primary'}
           className="w-full"
-          onClick={() => {
-            cart.add(p.product_id);
-            setAdded(true);
-          }}
+          disabled={full}
+          aria-label={inCart ? `${p.name} : ${inCart} dans le panier, en ajouter un` : `Ajouter ${p.name} au panier`}
+          onClick={() => cart.add(p.product_id)}
         >
-          {added ? 'Ajouté ✓' : 'Ajouter au panier'}
+          {full ? `Dans le panier (${inCart}, maximum)` : inCart ? `Dans le panier (${inCart}) · + 1` : 'Ajouter au panier'}
         </Button>
       </div>
     </article>

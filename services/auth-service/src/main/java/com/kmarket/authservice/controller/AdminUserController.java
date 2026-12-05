@@ -1,5 +1,8 @@
 package com.kmarket.authservice.controller;
 
+import com.kmarket.authservice.security.AuditLog;
+import org.springframework.security.core.Authentication;
+
 import com.kmarket.authservice.entity.User;
 import com.kmarket.authservice.service.AuthService;
 import com.kmarket.authservice.dto.CreateUserRequest;
@@ -31,8 +34,9 @@ public class AdminUserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public UserResponse createUser(@Valid @RequestBody CreateUserRequest request) {
+    public UserResponse createUser(Authentication authentication, @Valid @RequestBody CreateUserRequest request) {
         User user = authService.createUser(request);
+        AuditLog.record(authentication, "createUser", "utilisateur#" + user.getId(), "rôles " + request.role_ids());
         return UserResponse.from(user);
     }
 }

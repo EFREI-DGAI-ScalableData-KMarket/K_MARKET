@@ -29,8 +29,9 @@ public interface PaymentClient {
      *
      * @param orderId the order id
      * @return the recovered outcome: {@link PaymentOutcome#SUCCEEDED} if a succeeded payment
-     *         exists, {@link PaymentOutcome#DECLINED} if it failed, or
-     *         {@link PaymentOutcome#UNCERTAIN} if still unknown (no payment yet / lookup error)
+     *         exists, {@link PaymentOutcome#DECLINED} if it failed, {@link PaymentOutcome#NOT_FOUND}
+     *         if no payment was ever recorded (404), or {@link PaymentOutcome#UNCERTAIN} if the
+     *         lookup itself failed
      */
     PaymentOutcome lookup(int orderId);
 

@@ -33,7 +33,8 @@ CREATE ROLE analytics_svc LOGIN PASSWORD :'analytics_pwd';
 CREATE ROLE dashboard_svc LOGIN PASSWORD :'dashboard_pwd';
 
 -- Chaque rôle ne voit que son schéma. Pas de DELETE : un service archive, il n'efface pas
--- (sauf auth pour révoquer des jetons, et inventory pour le stock d'un produit supprimé).
+-- (sauf auth pour révoquer des jetons, inventory pour le stock d'un produit supprimé
+-- et pour purger son outbox : droit accordé dans 09_outbox.sql).
 GRANT CONNECT ON DATABASE :"db" TO orders_svc, inventory_svc, payments_svc, auth_svc, analytics_svc, dashboard_svc;
 
 GRANT USAGE ON SCHEMA orders TO orders_svc;

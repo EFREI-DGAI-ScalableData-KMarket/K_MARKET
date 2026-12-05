@@ -3,7 +3,8 @@
 Prérequis : pile lancée (`make up`) et seed terminé. Lancement : `make test-stock`.
 Les appels passent par la gateway ; seul /health est appelé en direct (non routé par Traefik).
 Rejouable sans `make reseed` : order_id aléatoires, réservations libérées en fin de test.
-Traces laissées : des expéditions et des lignes de stock à 0 pour des ids de test (>= 900 000 000).
+Traces laissées : des expéditions, des réservations et des lignes de stock pour des ids de test (>= 900 000 000),
+supprimées à la fin de `make test-stock` (cible clean-test-data, aussi lançable seule).
 
 Variables : JWT_SECRET (obligatoire), STOCK_BASE_URL, STOCK_DIRECT_URL.
 """
@@ -209,6 +210,30 @@ def test_create_stock_corps_invalide(api, warehouse_id):
                  400, "BAD_REQUEST")
 
 
+def test_create_stock_par_logistics(api, warehouse_id):
+    """Ajouter un article dans un entrepôt où il n'a pas encore de stock (onglet Catalogue ou Logistique)."""
+    pid = new_id()
+    r = api.post("/stock", headers=LOGISTICS, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0})
+    assert r.status_code == 201, r.text
+    assert_error(api.post("/stock", headers=token("analyst"),
+                          json={"product_id": new_id(), "warehouse_id": warehouse_id, "quantity": 0}), 403, "FORBIDDEN")
+
+
+def test_capacite_de_l_entrepot(api, warehouse_id):
+    """Au-delà de la capacité, une entrée de stock est refusée (409) ; l'entrepôt ne bouge pas."""
+    w = next(x for x in api.get("/warehouses", headers=LOGISTICS).json() if x["id"] == warehouse_id)
+    free = w["capacity_units"] - w["used_units"]
+    pid = new_id()
+    assert_error(api.post("/stock", headers=LOGISTICS,
+                          json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": free + 1}), 409, "CONFLICT")
+    assert api.post("/stock", headers=LOGISTICS,
+                    json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0}).status_code == 201
+    assert_error(api.put(f"/stock/{pid}/warehouses/{warehouse_id}", headers=LOGISTICS, json={"quantity": free + 1}),
+                 409, "CONFLICT")
+    after = next(x for x in api.get("/warehouses", headers=LOGISTICS).json() if x["id"] == warehouse_id)
+    assert after["used_units"] <= w["capacity_units"]
+
+
 #  suppression du stock d'un produit (deleteProduct au catalogue)
 def test_delete_stock(api, warehouse_id):
     pid = new_id()
@@ -363,6 +388,26 @@ def test_cycle_expedition(api, warehouse_id):
 
     r = api.patch(f"/shipments/{sid}/status", headers=ADMIN, json={"status": "delivered"})
     assert r.status_code == 200 and r.json()["delivered_at"] is not None
+
+
+def test_expedition_creee_par_orders_service(api, warehouse_id):
+    """orders-service (service_account) crée l'expédition sans entrepôt : celui de la réservation est retenu."""
+    pid, order_id = new_id(), new_id()
+    assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 2}).status_code == 201
+    assert api.post("/stock/reserve", headers=SERVICE,
+                    json={"order_id": order_id, "items": [{"product_id": pid, "quantity": 1}]}).status_code == 201
+    try:
+        assert_error(api.post("/shipments", headers=token("analyst"), json={"order_id": order_id}), 403, "FORBIDDEN")
+        r = api.post("/shipments", headers=SERVICE, json={"order_id": order_id})
+        assert r.status_code == 201, r.text
+        assert r.json()["warehouse_id"] == warehouse_id and r.json()["status"] == "preparing"
+        assert_error(api.post("/shipments", headers=SERVICE, json={"order_id": order_id}), 409, "CONFLICT")  # rejeu
+        assert_error(api.patch(f"/shipments/{r.json()['id']}/status", headers=SERVICE, json={"status": "shipped"}),
+                     403, "FORBIDDEN")                                   # faire avancer : logistique seulement
+        assert_error(api.post("/shipments", headers=SERVICE, json={"order_id": new_id()}), 404, "NOT_FOUND")  # sans réservation
+    finally:
+        api.post("/stock/release", headers=SERVICE, json={"order_id": order_id})
+        api.delete(f"/stock/{pid}", headers=SERVICE)
 
 
 def test_expedition_erreurs(api):

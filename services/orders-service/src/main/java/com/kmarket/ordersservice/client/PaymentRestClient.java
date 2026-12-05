@@ -81,7 +81,10 @@ public class PaymentRestClient implements PaymentClient {
                             // Recover the real outcome instead of charging again.
                             log.info("Payment capture for order {} got 409 (already exists); recovering via lookup",
                                     orderId);
-                            return lookup(orderId);
+                            PaymentOutcome recovered = lookup(orderId);
+                            // capture ne renvoie que SUCCEEDED / DECLINED / UNCERTAIN : un 409 sans paiement
+                            // retrouvé reste une issue inconnue.
+                            return recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
                         }
                         if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
                             return PaymentOutcome.DECLINED;
@@ -119,8 +122,8 @@ public class PaymentRestClient implements PaymentClient {
                             return classify(readStatus(response.bodyTo(Map.class)), orderId);
                         }
                         if (status == HttpStatus.NOT_FOUND) {
-                            // No payment recorded yet: the capture never reached the service.
-                            return PaymentOutcome.UNCERTAIN;
+                            // No payment recorded: the capture never reached the service.
+                            return PaymentOutcome.NOT_FOUND;
                         }
                         log.warn("Payment lookup for order {} returned unexpected status {}",
                                 orderId, response.getStatusCode());

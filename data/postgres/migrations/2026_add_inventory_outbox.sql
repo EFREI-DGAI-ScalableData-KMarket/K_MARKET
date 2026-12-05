@@ -14,6 +14,9 @@
 
 BEGIN;
 
+-- Une table utilisée en continu (relais, services) peut retenir un verrou : échouer au bout de 10 s avec un
+-- message clair plutôt qu'attendre sans fin. Arrêter alors le service concerné et relancer la migration.
+SET LOCAL lock_timeout = '10s';
 CREATE TABLE IF NOT EXISTS inventory.outbox (
     id           BIGSERIAL PRIMARY KEY,
     topic        TEXT        NOT NULL,
@@ -27,7 +30,8 @@ CREATE INDEX IF NOT EXISTS idx_outbox_pending
     ON inventory.outbox (id) WHERE published_at IS NULL;
 
 -- 08_roles.sh a déjà tourné : accorder explicitement les droits au rôle du service.
-GRANT SELECT, INSERT, UPDATE ON inventory.outbox TO inventory_svc;
+-- DELETE : le relais purge les événements publiés depuis plus de 7 jours (outbox_relay.py, purge_published).
+GRANT SELECT, INSERT, UPDATE, DELETE ON inventory.outbox TO inventory_svc;
 GRANT USAGE, SELECT ON SEQUENCE inventory.outbox_id_seq TO inventory_svc;
 
 COMMIT;

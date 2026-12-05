@@ -73,20 +73,31 @@ export function useMyOrders(page: number) {
   });
 }
 
+/** Statuts qui avancent encore sans action de la personne qui regarde (logistique, événements d'expédition). */
+const IN_PROGRESS: readonly OrderStatus[] = ['paid', 'preparing', 'shipped'];
+
 export function useOrder(id: number) {
   return useQuery({
     queryKey: ['orders', 'detail', id],
     queryFn: () => http<OrderDetail>(`/v1/orders/${id}`),
     retry: false, // 404 = commande inconnue, inutile de réessayer
+    // Le suivi se met à jour seul tant que la commande n'est pas livrée (ou close).
+    refetchInterval: (query) => (query.state.data && IN_PROGRESS.includes(query.state.data.status) ? 30_000 : false),
   });
 }
 
-/** Change le statut (409 si la transition est interdite) ; émet order_status_changed via l'outbox. */
+/**
+ * Change le statut (409 si la transition est interdite) ; émet order_status_changed via l'outbox.
+ * « preparing » crée aussi l'expédition côté Stock (503 si Stock ne répond pas : la commande reste payée).
+ */
 export function useUpdateOrderStatus() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, status }: { id: number; status: OrderStatus }) =>
       http<Order>(`/v1/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['orders'] }), // liste, compteurs et détail
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] }); // liste, compteurs et détail
+      qc.invalidateQueries({ queryKey: ['logistics', 'shipments'] }); // nouvelle expédition (preparing)
+    },
   });
 }

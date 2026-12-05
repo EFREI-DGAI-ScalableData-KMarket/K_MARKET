@@ -27,6 +27,8 @@ export const TONE_DOT: Record<Tone, string> = {
 /**
  * Transitions autorisées, reprises de OrderStatus.java (orders-service) : le service renvoie 409 pour les autres.
  * Miroir pour l'affichage seulement ; si le service change, mettre à jour ici.
+ * preparing → shipped → delivered n'est pas un bouton du back-office : la commande suit son expédition
+ * (onglet Logistique), et PATCH /orders refuse shipped et delivered.
  */
 const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ['stock_reserved', 'payment_failed', 'cancelled', 'rejected'],

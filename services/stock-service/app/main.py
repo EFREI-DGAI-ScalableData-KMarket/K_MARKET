@@ -1,11 +1,14 @@
 import uuid
 import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.batch import warehouses_raw_export
 from app.repositories.stock import Conflict, InsufficientStock, NotFound
 from app.routers import stock
 
@@ -20,7 +23,17 @@ CODES = {
         422: "INSUFFICIENT_STOCK"
         }
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-app = FastAPI(title="Stock Service", version="1.0.0")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop = warehouses_raw_export.start()      # export des entrepôts vers le lake (si BATCH_EXPORT_ENABLED=true)
+    yield
+    if stop:
+        stop.set()
+
+
+app = FastAPI(title="Stock Service", version="1.0.0", lifespan=lifespan)
 app.include_router(stock.router, prefix="/v1")
 # Métriques Prometheus sur /metrics (lues par Prometheus sur le réseau Docker, non routées par la gateway)
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)

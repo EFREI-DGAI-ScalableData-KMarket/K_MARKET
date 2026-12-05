@@ -16,10 +16,15 @@ package com.kmarket.ordersservice.client;
  *       decline: the order is left in a recoverable state and a reconciliation (via
  *       {@code GET /payments/{order_id}}) resolves it. Never retried as a new logical
  *       payment because the idempotency key is stable per order.</li>
+ *   <li>{@link #NOT_FOUND} — returned by {@code lookup} only ({@code GET /payments/{order_id}}
+ *       answers 404): no payment was ever recorded for the order, the capture never reached the
+ *       Payment service. Lets the reconciliation conclude « no payment » instead of « unknown »,
+ *       and close the order without charging the customer.</li>
  * </ul>
  */
 public enum PaymentOutcome {
     SUCCEEDED,
     DECLINED,
-    UNCERTAIN
+    UNCERTAIN,
+    NOT_FOUND
 }

@@ -52,10 +52,15 @@ const QUERIES = {
   // Relais outbox : pas de trafic HTTP, on suit sa file d'attente (alerte OutboxBacklog au-delà de 100).
   outbox: 'max by (job) (outbox_pending_events)',
   // Kafka (via kafka-exporter, job "kafka") : brokers joignables, messages écrits par seconde (hors topics
-  // internes __*), retard total des groupes de consommateurs.
+  // internes __*). Pas de « lag des groupes de consommateurs » : Spark garde ses offsets dans son checkpoint
+  // et ne les valide pas dans Kafka (kafka_consumergroup_lag vaudrait -1) ; son retard est mesuré par le job.
   kafkaBrokers: 'max by (job) (kafka_brokers)',
   kafkaRate: 'sum by (job) (rate(kafka_topic_partition_current_offset{topic!~"__.*"}[1m]))',
-  kafkaLag: 'sum by (job) (kafka_consumergroup_lag)',
+  // Flux Spark (job "spark-realtime", métriques publiées par realtime.py) : mêmes calculs que les alertes
+  // StreamLag (> 1 000 messages) et StreamSlow (p95 > 5 s sur 5 min).
+  streamRate: 'sum by (job) (kmarket_stream_input_rows_per_second)',
+  streamP95: 'histogram_quantile(0.95, sum by (job, le) (rate(kmarket_stream_event_latency_seconds_bucket[5m])))',
+  streamLag: 'max by (job) (kmarket_stream_kafka_offsets_behind)',
 };
 
 export type Health = {
@@ -67,7 +72,9 @@ export type Health = {
   outbox: Map<string, number | null>;
   kafkaBrokers: Map<string, number | null>;
   kafkaRate: Map<string, number | null>;
-  kafkaLag: Map<string, number | null>;
+  streamRate: Map<string, number | null>;
+  streamP95: Map<string, number | null>;
+  streamLag: Map<string, number | null>;
   circuits: Circuit[];
   alerts: PromAlert[];
   at: Date;
@@ -90,7 +97,8 @@ export function useHealth() {
     queryKey: ['observability', 'health'],
     refetchInterval: 5_000,
     queryFn: async (): Promise<Health> => {
-      const [up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag, circuitStates, alerts] = await Promise.all([
+      const [up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, streamRate, streamP95, streamLag, circuitStates, alerts] =
+        await Promise.all([
         byJob(QUERIES.up),
         byJob(QUERIES.rps),
         byJob(QUERIES.errorRate),
@@ -99,12 +107,14 @@ export function useHealth() {
         byJob(QUERIES.outbox),
         byJob(QUERIES.kafkaBrokers),
         byJob(QUERIES.kafkaRate),
-        byJob(QUERIES.kafkaLag),
+        byJob(QUERIES.streamRate),
+        byJob(QUERIES.streamP95),
+        byJob(QUERIES.streamLag),
         circuits(),
         http<AlertsResponse>('/v1/metrics/alerts').then((r) => r.data.alerts),
       ]);
       return {
-        up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, kafkaLag,
+        up, rps, errorRate, clientErrorRate, p95, outbox, kafkaBrokers, kafkaRate, streamRate, streamP95, streamLag,
         circuits: circuitStates, alerts, at: new Date(),
       };
     },

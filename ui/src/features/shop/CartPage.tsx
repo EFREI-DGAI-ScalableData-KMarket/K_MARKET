@@ -7,11 +7,13 @@ import { Button, Notice, fieldClass } from '../../ui/ui';
 import { useProductsByIds } from '../catalog/api';
 import type { Order } from '../orders/api';
 import { MAX_QUANTITY, cart, useCart } from './cart';
-import { usePlaceOrder, type CheckoutFailure } from './checkout';
+import { PAYMENT_LIMIT_CENTS, usePlaceOrder, type CheckoutFailure } from './checkout';
+import { PaymentStep } from './PaymentStep';
 
 /**
  * Panier : prix et noms relus au catalogue (un produit archivé depuis devient « indisponible »).
  * Commander demande un compte client ; le total affiché est indicatif, le serveur recalcule les prix.
+ * Deux étapes : le panier, puis l'écran de paiement simulé (PaymentStep), qui montre la saga et ses issues.
  */
 export function CartPage() {
   const lines = useCart();
@@ -20,6 +22,8 @@ export function CartPage() {
   const placeOrder = usePlaceOrder();
   const [result, setResult] = useState<CheckoutFailure | null>(null);
   const [placed, setPlaced] = useState<Order | null>(null);
+  const [stage, setStage] = useState<'cart' | 'payment'>('cart');
+  const [confirmClear, setConfirmClear] = useState(false);
   const products = useProductsByIds(lines.map((l) => l.product_id));
   const byId = new Map(products.data?.map((p) => [p.product_id, p]));
   const loaded = lines.length === 0 || products.isSuccess;
@@ -31,6 +35,19 @@ export function CartPage() {
   const total = rows.reduce((sum, r) => sum + (r.product ? r.product.price_cents * r.line.quantity : 0), 0);
   const articles = rows.reduce((n, r) => n + (r.product ? r.line.quantity : 0), 0);
   const unavailable = loaded && rows.some((r) => !r.product);
+  const overLimit = total - PAYMENT_LIMIT_CENTS;
+
+  function backToCart() {
+    setStage('cart');
+    setResult(null);
+  }
+
+  function clearCart() {
+    cart.clear();
+    setResult(null);
+    setStage('cart');
+    setConfirmClear(false);
+  }
 
   async function onOrder() {
     if (customerId === null || !Number.isInteger(customerId)) return;
@@ -56,6 +73,20 @@ export function CartPage() {
           <Link to="/">← Continuer mes achats</Link>
         </div>
       </section>
+    );
+  }
+
+  if (stage === 'payment' && lines.length > 0) {
+    return (
+      <PaymentStep
+        total={total}
+        articles={articles}
+        pending={placeOrder.isPending}
+        failure={result}
+        onPay={onOrder}
+        onBack={backToCart}
+        onClear={clearCart}
+      />
     );
   }
 
@@ -121,7 +152,12 @@ export function CartPage() {
             </span>
             <span className="text-[26px] font-extrabold tabular-nums">{formatCents(total)}</span>
           </div>
-          {result && <Notice tone={result.retry ? 'warn' : 'bad'}>{result.message}</Notice>}
+          {overLimit > 0 && (
+            <Notice tone="warn">
+              Le paiement est plafonné à {formatCents(PAYMENT_LIMIT_CENTS)} par commande : retirez {formatCents(overLimit)} d'articles
+              pour qu'il soit accepté.
+            </Notice>
+          )}
           {unavailable && <Notice tone="warn">Retirez les articles indisponibles pour commander.</Notice>}
 
           {customerId === null ? (
@@ -132,8 +168,25 @@ export function CartPage() {
               Se connecter pour commander
             </Link>
           ) : (
-            <Button variant="primary" onClick={onOrder} disabled={!loaded || unavailable || articles === 0 || placeOrder.isPending}>
-              {placeOrder.isPending ? 'Commande en cours…' : result?.retry ? 'Réessayer' : 'Commander et payer'}
+            <Button variant="primary" onClick={() => setStage('payment')} disabled={!loaded || unavailable || articles === 0}>
+              Passer au paiement
+            </Button>
+          )}
+          {confirmClear ? (
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-muted">Vider tout le panier ?</span>
+              <span className="flex gap-2">
+                <Button variant="danger" className="min-h-9 px-3 text-sm" onClick={clearCart}>
+                  Oui, vider
+                </Button>
+                <Button className="min-h-9 px-3 text-sm" onClick={() => setConfirmClear(false)}>
+                  Annuler
+                </Button>
+              </span>
+            </div>
+          ) : (
+            <Button className="min-h-9 text-sm" onClick={() => setConfirmClear(true)}>
+              Vider le panier
             </Button>
           )}
           <p className="m-0 text-xs text-muted">

@@ -12,6 +12,9 @@
 
 BEGIN;
 
+-- Une table utilisée en continu (relais, services) peut retenir un verrou : échouer au bout de 10 s avec un
+-- message clair plutôt qu'attendre sans fin. Arrêter alors le service concerné et relancer la migration.
+SET LOCAL lock_timeout = '10s';
 ALTER TABLE orders.orders DROP CONSTRAINT IF EXISTS orders_status_check;
 
 ALTER TABLE orders.orders ADD CONSTRAINT orders_status_check CHECK (status IN (
