@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock test-e2e clean-test-data spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up traffic kafka-tail fix-net test-catalog test-stock test-e2e clean-test-data spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -104,9 +104,6 @@ mc-ls: .env  ## Liste les fichiers du Data Lake MinIO
 mc-up: .env  ## Envoie un fichier vers MinIO
 	docker compose --profile lake run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
 
-share-minio:     ## Partage MinIO sur Internet via tunnel SSH, sans VPN (make share-minio ; ou MODE=console)
-	./scripts/share-minio.sh $(MODE)
-
 explain:         ## Démo EXPLAIN avant/après index (après make reseed ORDERS=500000)
 	docker compose exec -T postgres psql -U postgres -d kmarket -X < data/demo/explain.sql
 
@@ -188,7 +185,7 @@ test-spark:      ## Tests Spark sans Kafka ni MinIO (alertes, ingestion raw, KPI
 test-dashboard: .env  ## Tests d'intégration du service Dashboard (pile lancée)
 	@set -a && . ./.env && set +a && python -m pytest services/dashboard-service/tests -q
 
-# --- Data Lake Pipeline Commands ---
+# --- Pipeline du data lake ---
 
 # Un batch du lake : 1 cœur et 512 Mo, pour tourner à côté du temps réel (2 cœurs, 1 Go) et de raw-ingest.
 SPARK_LAKE_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
@@ -199,16 +196,16 @@ SPARK_LAKE_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit
 	--conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension \
 	--conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
 
-lake-raw-to-staging: .env  ## Raw → Staging: validate, deduplicate, pseudonymize, write Delta tables
+lake-raw-to-staging: .env  ## Raw → staging : contrôles, doublons, pseudonymisation, tables Delta
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/raw_to_staging.py
 
-lake-staging-to-curated: .env  ## Staging → Curated: business transformations
+lake-staging-to-curated: .env  ## Staging → curated : transformations métier
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/staging_to_curated.py
 
-lake-curated-to-consumption: .env  ## Curated → Consumption: historical KPI calculations
+lake-curated-to-consumption: .env  ## Curated → consumption : KPI historiques
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/curated_to_consumption.py
 
-lake-run: .env  ## Run complete Data Lake pipeline (Raw → Staging → Curated → Consumption)
+lake-run: .env  ## Pipeline complet du lake (raw → staging → curated → consumption)
 	@echo "Starting Data Lake pipeline..."
 	$(MAKE) lake-raw-to-staging || (echo "Raw → Staging FAILED"; exit 1)
 	@echo "Raw → Staging completed"
@@ -219,7 +216,7 @@ lake-run: .env  ## Run complete Data Lake pipeline (Raw → Staging → Curated 
 	$(MAKE) lake-catalog || (echo "Data catalog FAILED"; exit 1)
 	@echo "Pipeline du data lake terminé."
 
-lake-verify: .env  ## Verify Data Lake objects in MinIO
+lake-verify: .env  ## Liste les objets du lake dans MinIO
 	@echo "Verifying Data Lake structure..."
 	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/raw/ || echo "No raw data"
 	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/staging/ || echo "No staging data"
@@ -235,15 +232,15 @@ lake-export-warehouses: .env  ## Exporte tout de suite les entrepôts vers raw (
 lake-history: .env  ## Historique des versions Delta et lecture d'une version passée (démo time travel)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/show_delta_history.py
 
-lake-catalog: .env  ## Catalogue de données : met à jour governance/catalog (source, responsable, mise à jour)
+lake-catalog: .env  ## Catalogue de données : met à jour metadata/data_catalog (source, responsable, mise à jour)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/data_catalog.py
 
-lake-export-orders: .env  ## Trigger manual export of orders data to Raw zone
+lake-export-orders: .env  ## Exporte tout de suite les commandes vers raw
 	@echo "Triggering orders export (requires orders-service with batch.export.enabled=true)..."
 	curl -X POST http://localhost:8001/v1/actuator/scheduledtasks 2>/dev/null || \
 		echo "Manual trigger not available. Exports run on schedule (batch.export.cron)."
 
-lake-export-catalog: .env  ## Export catalog products to Raw zone
+lake-export-catalog: .env  ## Exporte tout de suite le catalogue vers raw
 	@set -a && . ./.env && set +a && \
 		MONGO_URI="mongodb://root:$$MONGO_ROOT_PASSWORD@localhost:27017/?authSource=admin" \
 		MINIO_ENDPOINT="localhost:9000" \
