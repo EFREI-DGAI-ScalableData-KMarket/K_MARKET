@@ -85,7 +85,7 @@ jobs:
         run: make test-e2e
 
       - name: Règles des alertes temps réel (sans Spark)
-        run: python spark/tests/test_activity_alerts.py
+        run: python data/spark/tests/test_activity_alerts.py
 
       - name: Logs des conteneurs (en cas d'échec)
         if: failure()

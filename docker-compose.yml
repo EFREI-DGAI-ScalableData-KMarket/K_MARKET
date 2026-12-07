@@ -466,7 +466,7 @@ services:
   # Spark : jobs de streaming (Kafka) et transformations du Data Lake
   # Image officielle Apache Spark (bitnami/spark a été retiré de Docker Hub mi-2025).
   spark-master:    
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-master
     profiles: ["spark"]
@@ -490,12 +490,12 @@ services:
       - "127.0.0.1:7077:7077"   # URL du master (spark://spark-master:7077)
       - "127.0.0.1:8081:8080"   # interface web du master
     volumes:
-      - ./spark:/opt/spark-apps:ro
-      - ./data-pipeline:/opt/spark/jobs
+      - ./data/spark:/opt/spark-apps:ro
+      - ./data/lakehouse:/opt/spark/jobs
       - sparkcheckpoints:/opt/spark-checkpoints
 
   spark-worker:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-worker
     profiles: ["spark"]
@@ -512,7 +512,7 @@ services:
     depends_on:
       - spark-master
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
   # Jobs de streaming, lancés avec la pile (make up-all) au lieu d'un terminal chacun.
@@ -520,7 +520,7 @@ services:
   # S'il s'arrête (Kafka, Postgres ou le schéma analytics pas encore prêts), Docker le relance ;
   # les checkpoints (volume partagé avec le worker) le font repartir où il en était.
   spark-realtime:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-realtime
     hostname: spark-realtime
@@ -551,11 +551,11 @@ services:
       - "127.0.0.1:4040:4040"   # interface du job (Structured Streaming)
       - "127.0.0.1:9101:9101"   # métriques du flux (Prometheus : spark-realtime:9101)
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
   spark-raw-ingest:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-raw-ingest
     hostname: spark-raw-ingest
@@ -593,12 +593,12 @@ services:
       minio-init:
         condition: service_completed_successfully
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
   # Planificateur du pipeline du lake : lance les jobs Spark batch (spark-submit).
   lake-scheduler:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: lake-scheduler
     # Le driver Spark tourne ici (mode client) : les exécuteurs du worker le rappellent par ce nom.
@@ -624,8 +624,8 @@ services:
       minio-init:
         condition: service_completed_successfully
     volumes:
-      - ./data-pipeline:/opt/spark/jobs:ro
-      - ./spark:/opt/spark-apps:ro
+      - ./data/lakehouse:/opt/spark/jobs:ro
+      - ./data/spark:/opt/spark-apps:ro
 
   ui:
     build: ./ui

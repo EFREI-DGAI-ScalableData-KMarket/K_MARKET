@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS analytics.stream_heartbeat (
 );
 
 -- Alertes d'activité (Vue d'ensemble) : échecs de paiement et pic de commandes, une ligne par type.
--- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans spark/streaming/activity_alerts.py.
+-- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans data/spark/streaming/activity_alerts.py.
 CREATE TABLE IF NOT EXISTS analytics.activity_alerts (
     kind       TEXT          PRIMARY KEY CHECK (kind IN ('payment_failures', 'order_spike')),
     active     BOOLEAN       NOT NULL,

@@ -15,7 +15,7 @@ SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \
 	--conf spark.jars.ivy=/tmp/.ivy2 \
 	--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9
-# Jars de Delta et de s3a (hadoop-aws 3.3.4 = version du Hadoop de Spark 3.5), présents dans l'image (spark/Dockerfile)
+# Jars de Delta et de s3a (hadoop-aws 3.3.4 = version du Hadoop de Spark 3.5), présents dans l'image (data/spark/Dockerfile)
 # du master, du worker et du scheduler : on les met dans le classpath au lieu de --jars. Avec --jars, chaque job
 # recopiait ~300 Mo (aws-java-sdk-bundle) dans /opt/spark/work du worker, et le disque se remplissait.
 LAKE_CLASSPATH = --conf 'spark.driver.extraClassPath=/opt/spark/jars/delta/*' \
@@ -118,7 +118,7 @@ status:          ## Ce qui tourne : jobs Spark, pipeline du lake, trafic
 	@pgrep -f '[s]cripts/traffic.py' > /dev/null && echo "trafic : en cours (tail -f .traffic.log)" || echo "trafic : arrêté"
 
 test-spark:      ## Tests Spark sans Kafka ni MinIO (alertes, ingestion raw, KPI, logistique), dans spark-master
-	python3 spark/tests/test_activity_alerts.py
+	python3 data/spark/tests/test_activity_alerts.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark-apps/tests/test_raw_ingest.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_consumption_kpis.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_logistics_pipeline.py

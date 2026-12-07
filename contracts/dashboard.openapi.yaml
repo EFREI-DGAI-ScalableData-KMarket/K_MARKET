@@ -74,7 +74,7 @@ paths:
       summary: Page « Données » — catalogue du data lake
       description: >
         Rôles : admin, analyst. Catalogue écrit par le pipeline du lake à chaque passage
-        (metadata/data_catalog, Delta, data-pipeline/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
+        (metadata/data_catalog, Delta, data/lakehouse/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
         zone, service source, responsables (rôle et compte), champs personnels, lignes et version Delta (ou, pour
         un dossier raw en JSON, nombre de fichiers) et date de mise à jour.
         Lake arrêté ou catalogue pas encore écrit : 200 avec status unavailable et une liste vide.
@@ -272,7 +272,7 @@ components:
           type: array
           description: >-
             Alertes d'activité actives, calculées par le job temps réel sur les 5 dernières minutes
-            (spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
+            (data/spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
             order_spike : au moins 20 commandes et 3 fois la moyenne par 5 minutes de l'heure précédente.
           items:
             type: object

@@ -37,7 +37,7 @@ WHERE active
 ORDER BY minutes_left
 """
 
-# Échecs de paiement et pic de commandes en cours (spark/streaming/activity_alerts.py).
+# Échecs de paiement et pic de commandes en cours (data/spark/streaming/activity_alerts.py).
 ACTIVITY_ALERTS = """
 SELECT kind, observed, reference, raised_at
 FROM analytics.activity_alerts
