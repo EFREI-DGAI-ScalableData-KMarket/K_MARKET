@@ -170,17 +170,16 @@ lake-history: .env  ## Historique des versions Delta et lecture d'une version pa
 lake-catalog: .env  ## Catalogue de données : met à jour metadata/data_catalog (source, responsable, mise à jour)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/data_catalog.py
 
-lake-export-orders: .env  ## Exporte tout de suite les commandes vers raw
-	@echo "Triggering orders export (requires orders-service with batch.export.enabled=true)..."
-	curl -X POST http://localhost:8001/v1/actuator/scheduledtasks 2>/dev/null || \
-		echo "Manual trigger not available. Exports run on schedule (batch.export.cron)."
+lake-export-orders: .env  ## Exporte tout de suite les commandes vers raw (l'export se lance au démarrage du service)
+	$(COMPOSE_ALL) restart orders-service
+	@echo "Export lancé au redémarrage d'orders-service. Suivi : docker compose logs -f orders-service"
 
 lake-export-catalog: .env  ## Exporte tout de suite le catalogue vers raw
 	@set -a && . ./.env && set +a && \
 		MONGO_URI="mongodb://root:$$MONGO_ROOT_PASSWORD@localhost:27017/?authSource=admin" \
 		MINIO_ENDPOINT="localhost:9000" \
-		MINIO_ACCESS_KEY="$$MINIO_ROOT_USER" \
-		MINIO_SECRET_KEY="$$MINIO_ROOT_PASSWORD" \
+		MINIO_ACCESS_KEY=catalog-export \
+		MINIO_SECRET_KEY="$$MINIO_CATALOG_EXPORT_SECRET" \
 		python services/catalog-service/app/batch/catalog_raw_export.py
 
 # ============================== TO DELETE ==============================

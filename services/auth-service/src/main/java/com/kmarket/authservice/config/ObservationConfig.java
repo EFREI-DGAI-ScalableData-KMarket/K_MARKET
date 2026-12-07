@@ -7,8 +7,8 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 
 @Configuration
 public class ObservationConfig {
-    @Bean
     // Prometheus lit /actuator toutes les 5 s : ce n'est pas du trafic, on ne le trace pas.
+    @Bean
     ObservationPredicate ignoreActuatorRequests() {
         return (name, context) -> !(context instanceof ServerRequestObservationContext server
                 && server.getCarrier() != null

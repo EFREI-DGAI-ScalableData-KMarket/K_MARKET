@@ -91,8 +91,8 @@ services:
       BATCH_EXPORT_ENABLED: "true"
       WAREHOUSES_EXPORT_HOUR_UTC: "2"
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: stock-export
+      MINIO_SECRET_KEY: ${MINIO_STOCK_EXPORT_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8002:8002"
@@ -114,8 +114,8 @@ services:
       # Lake arrêté : la Vue d'ensemble s'affiche sans comparaison avec la veille.
       LAKE_ENDPOINT: http://minio:9000
       LAKE_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
-      LAKE_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      LAKE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      LAKE_ACCESS_KEY: dashboard-reader
+      LAKE_SECRET_KEY: ${MINIO_DASHBOARD_SECRET:?voir .env}
       OTEL_SERVICE_NAME: dashboard-service
       OTEL_TRACES_EXPORTER: otlp_proto_http
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
@@ -153,8 +153,8 @@ services:
       # Chaque nuit à 2 h (UTC), comme l'export des commandes. Tout de suite : make lake-export-catalog.
       BATCH_EXPORT_CRON: ${CATALOG_EXPORT_CRON:-0 2 * * *}
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: catalog-export
+      MINIO_SECRET_KEY: ${MINIO_CATALOG_EXPORT_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8004:8004"
@@ -183,8 +183,8 @@ services:
       BATCH_EXPORT_ENABLED: "true"
       # Chaque nuit à 2 h (UTC). Pour tester sans attendre : BATCH_EXPORT_CRON="0 */5 * * * *" dans .env.
       BATCH_EXPORT_CRON: ${BATCH_EXPORT_CRON:-0 0 2 * * *}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: orders-export
+      MINIO_SECRET_KEY: ${MINIO_ORDERS_EXPORT_SECRET:?voir .env}
       MINIO_ENDPOINT: http://minio:9000
     ports:
       - "127.0.0.1:8001:8001"
@@ -430,17 +430,24 @@ services:
       timeout: 5s
       retries: 20
 
-  # Crée le bucket du lake une seule fois, puis se termine (sans shell).
+  # Crée le bucket et les comptes du lake (un par usage, moindre privilège), puis se termine.
   minio-init:
-    image: cgr.dev/chainguard/minio-client:latest
+    image: cgr.dev/chainguard/minio-client:latest-dev
     profiles: ["lake"]
     depends_on:
       minio:
         condition: service_healthy
     environment:
       MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
-    entrypoint: ["/usr/bin/mc"]
-    command: ["mb", "--ignore-existing", "local/${LAKE_BUCKET:-kmarket-lake}"]
+      LAKE_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+      MINIO_SPARK_SECRET: ${MINIO_SPARK_SECRET:?voir .env}
+      MINIO_DASHBOARD_SECRET: ${MINIO_DASHBOARD_SECRET:?voir .env}
+      MINIO_ORDERS_EXPORT_SECRET: ${MINIO_ORDERS_EXPORT_SECRET:?voir .env}
+      MINIO_CATALOG_EXPORT_SECRET: ${MINIO_CATALOG_EXPORT_SECRET:?voir .env}
+      MINIO_STOCK_EXPORT_SECRET: ${MINIO_STOCK_EXPORT_SECRET:?voir .env}
+    volumes:
+      - ./data/minio:/init:ro
+    entrypoint: ["/bin/sh", "/init/init.sh"]
     restart: "no"
 
   mc:
@@ -473,8 +480,8 @@ services:
       AUTH_URL: http://auth-service:8005/v1
       STREAM_CONSUMER_API_KEY: ${STREAM_CONSUMER_API_KEY:?voir .env}
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
       PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:?voir .env}
     depends_on:
@@ -573,14 +580,18 @@ services:
       - /opt/spark-apps/streaming/raw_ingest.py
     environment:
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     depends_on:
-      - spark-master
-      - spark-worker
-      - kafka
-      - minio
+      spark-master:
+        condition: service_started
+      spark-worker:
+        condition: service_started
+      kafka:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
     volumes:
       - ./spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
@@ -603,13 +614,15 @@ services:
       SPARK_MASTER: spark://spark-master:7077
       JOBS_PATH: /opt/spark/jobs/batch
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
       PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:?voir .env}
     depends_on:
-      - spark-master
-      - minio
+      spark-master:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
     volumes:
       - ./data-pipeline:/opt/spark/jobs:ro
       - ./spark:/opt/spark-apps:ro

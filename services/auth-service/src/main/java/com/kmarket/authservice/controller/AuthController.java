@@ -20,9 +20,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.kmarket.authservice.security.JwtService;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/auth")
@@ -54,7 +57,8 @@ public class AuthController {
     @GetMapping("/verify")
     public ResponseEntity<Void> verify(
             @RequestHeader(name = "Authorization", required = false) String authorization,
-            @RequestParam(name = "mode", defaultValue = "strict") String mode) {
+            @RequestParam(name = "mode", defaultValue = "strict") String mode,
+            @RequestParam(name = "roles", required = false) List<String> roles) {
         if (authorization == null || authorization.isBlank()) {
             if ("optional".equals(mode)) {
                 return ResponseEntity.ok().build();
@@ -64,10 +68,18 @@ public class AuthController {
         if (!authorization.startsWith("Bearer ")) {
             throw ApiException.unauthorized("Invalid Authorization header");
         }
+        Claims claims;
         try {
-            jwtService.parse(authorization.substring("Bearer ".length()));
+            claims = jwtService.parse(authorization.substring("Bearer ".length()));
         } catch (JwtException | IllegalArgumentException ex) {
             throw ApiException.unauthorized("Invalid or expired token");
+        }
+        // roles=… : route réservée à certains rôles, contrôlée ici car Prometheus ne lit pas le JWT.
+        if (roles != null && !roles.isEmpty()) {
+            List<?> tokenRoles = claims.get("roles", List.class);
+            if (tokenRoles == null || tokenRoles.stream().noneMatch(roles::contains)) {
+                throw ApiException.forbidden("Insufficient role");
+            }
         }
         return ResponseEntity.ok().build();
     }

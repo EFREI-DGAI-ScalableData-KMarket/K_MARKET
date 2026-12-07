@@ -7,8 +7,8 @@ import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
 public class KafkaConsumerConfig {
-    @Bean
     // 5 essais espacés de 2 s, puis l'événement est journalisé et sauté pour ne pas bloquer la partition.
+    @Bean
     public DefaultErrorHandler kafkaErrorHandler() {
         return new DefaultErrorHandler(new FixedBackOff(2_000L, 5L));
     }

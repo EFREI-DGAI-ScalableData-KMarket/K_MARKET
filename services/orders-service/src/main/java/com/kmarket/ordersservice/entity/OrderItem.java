@@ -31,8 +31,8 @@ public class OrderItem {
     @Column(name = "product_id", nullable = false)
     private Integer productId;
 
-    @Column(name = "product_name")
     // Nom figé au moment de la commande.
+    @Column(name = "product_name")
     private String productName;
 
     @Column(nullable = false)

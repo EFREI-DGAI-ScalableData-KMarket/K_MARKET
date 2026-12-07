@@ -277,4 +277,31 @@ class AuthControllerTest {
         mockMvc.perform(get("/auth/verify").param("mode", "optional"));
         verifyNoInteractions(authService);
     }
+
+    @Test
+    @WithAnonymousUser
+    void verify_withRequiredRole_tokenHasIt_returnsOk() throws Exception {
+        String token = jwtService.generateServiceToken("42", "analyst");
+
+        mockMvc.perform(get("/auth/verify").param("roles", "admin,analyst")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithAnonymousUser
+    void verify_withRequiredRole_tokenLacksIt_returnsForbidden() throws Exception {
+        String token = jwtService.generateServiceToken("42", "logistics");
+
+        mockMvc.perform(get("/auth/verify").param("roles", "admin,analyst")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithAnonymousUser
+    void verify_withRequiredRole_withoutToken_returnsUnauthorized() throws Exception {
+        mockMvc.perform(get("/auth/verify").param("roles", "admin,analyst"))
+                .andExpect(status().isUnauthorized());
+    }
 }

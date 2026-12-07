@@ -19,6 +19,10 @@ http:
     auth-optional:
       forwardAuth:
         address: "http://auth-service:8005/v1/auth/verify?mode=optional"
+    # Prometheus ne lit pas le JWT : le rôle est contrôlé ici (403), comme l'onglet Observabilité.
+    auth-metrics:
+      forwardAuth:
+        address: "http://auth-service:8005/v1/auth/verify?roles=admin,analyst"
 
     prometheus-api:
       replacePathRegex:
@@ -76,7 +80,7 @@ http:
     metrics:
       rule: "(Path(`/v1/metrics/query`) || Path(`/v1/metrics/alerts`)) && Method(`GET`)"
       entryPoints: [web]
-      middlewares: [rate-limit, auth-strict, prometheus-api]
+      middlewares: [rate-limit, auth-metrics, prometheus-api]
       service: prometheus
 
   services:

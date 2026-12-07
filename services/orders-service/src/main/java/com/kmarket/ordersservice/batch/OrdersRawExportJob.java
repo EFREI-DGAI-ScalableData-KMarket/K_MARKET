@@ -48,9 +48,9 @@ public class OrdersRawExportJob {
     @Value("${minio.bucket:kmarket-lake}")
     private String bucket;
 
-    @EventListener(ApplicationReadyEvent.class)
     // Rattrapage : une machine éteinte à 2 h (Codespace) raterait l'export de la nuit.
     // Fil séparé : sans MinIO (CI, make up), le démarrage n'est pas bloqué.
+    @EventListener(ApplicationReadyEvent.class)
     public void exportOnStartup() {
         Thread thread = new Thread(() -> {
             try {

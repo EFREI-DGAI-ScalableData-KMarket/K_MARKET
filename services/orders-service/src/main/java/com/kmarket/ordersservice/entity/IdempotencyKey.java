@@ -28,8 +28,8 @@ public class IdempotencyKey {
     @Column(name = "order_created_at", nullable = false)
     private OffsetDateTime orderCreatedAt;
 
-    @Column(name = "request_hash")
     // Même clé avec un autre contenu : 409 au lieu de rejouer la première commande.
+    @Column(name = "request_hash")
     private String requestHash;
 
     @Generated(event = EventType.INSERT)
