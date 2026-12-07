@@ -1,0 +1,1 @@
+apscheduler>=3.10.0,<4   # la 4 change l'API

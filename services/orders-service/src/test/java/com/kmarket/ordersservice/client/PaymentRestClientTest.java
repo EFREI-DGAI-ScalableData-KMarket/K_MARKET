@@ -139,14 +139,15 @@ class PaymentRestClientTest {
     }
 
     @Test
-    void lookup_notFound_isUncertain() {
+    void lookup_notFound_isNotFound() {
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         PaymentRestClient client = newClient(holder);
 
         holder[0].expect(requestTo(BASE_URL + "/payments/" + ORDER_ID))
                 .andRespond(withResourceNotFound());
 
-        assertThat(client.lookup(ORDER_ID)).isEqualTo(PaymentOutcome.UNCERTAIN);
+        // Aucun paiement enregistré : distinct d'une issue inconnue (la réconciliation peut conclure).
+        assertThat(client.lookup(ORDER_ID)).isEqualTo(PaymentOutcome.NOT_FOUND);
     }
 
     @Test

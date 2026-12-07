@@ -29,8 +29,10 @@ scrape_configs:
     static_configs:
       - targets: ["dashboard-service:8006"]
 
-  - job_name: spark-realtime             # job Spark (make realtime) : DOWN tant que le job n'est pas lancé
-    static_configs: [{ targets: ["spark-master:9101"] }]
+  - job_name: lake-scheduler             # profil "lake-pipeline" (make up-all) : planificateur du pipeline du lake
+    static_configs: [{ targets: ["lake-scheduler:9102"] }]
+  - job_name: spark-realtime             # conteneur spark-realtime (make up-all ou make realtime) : DOWN s'il est arrêté
+    static_configs: [{ targets: ["spark-realtime:9101"] }]
   # Services Spring Boot : Micrometer expose /actuator/prometheus sous le context-path /v1.
   # Même intervalle que les autres (5 s, exigence du sujet).
   - job_name: payment-service

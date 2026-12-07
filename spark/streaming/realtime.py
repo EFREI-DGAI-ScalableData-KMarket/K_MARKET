@@ -4,12 +4,16 @@ Lit orders.events et inventory.stock-changed (Kafka), calcule par fenêtre d'une
 (schéma analytics, par upsert) :
   - kpi_minute      : commandes, CA, échecs de paiement (Vue d'ensemble)
   - demand_minute   : demande nette par produit, puis stock_alerts (rupture proche, stock lu par l'API Stock)
+  - activity_alerts : échecs de paiement et pic de commandes, relus dans kpi_minute (activity_alerts.py)
   - warehouse_fill  : dernier remplissage de chaque entrepôt, saturation au-dessus de 90 %
+  - stream_heartbeat : signal de vie toutes les 15 s, même sans événement (voir keep_alive)
 
-Lancement : make realtime. Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
+Lancement : conteneur spark-realtime (make up-all, ou make realtime). Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
 """
 import logging
 import os
+import sys
+import threading
 import time
 
 import httpx
@@ -21,6 +25,9 @@ from datetime import datetime, timezone
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 from pyspark.sql.streaming import StreamingQueryListener
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # module voisin, importé par le driver seulement
+import activity_alerts  # noqa: E402
 
 BOOTSTRAP = "kafka:19092"  # listener INTERNAL
 
@@ -64,9 +71,11 @@ API_KEY = os.environ["STREAM_CONSUMER_API_KEY"]
 HORIZON_MINUTES = 5      # rythme de vente calculé sur les 5 dernières minutes
 ALERT_MINUTES = 30       # alerte si le stock tient moins de 30 minutes à ce rythme
 NEAR_FULL = 0.90          # saturation proche au-dessus de 90 % (sujet, onglet Logistique)
+HEARTBEAT_SECONDS = 15   # signal « job vivant » (analytics.stream_heartbeat)
+ALERTS_EVERY_SECONDS = 60  # réévaluation des ruptures proches, même sans vente
 
 # --- Surveillance du flux (exigée par le sujet : débit, lag, erreurs ; tableau « Streaming et rôles ») ---
-# Le driver tourne dans le conteneur spark-master (make realtime) : Prometheus lit spark-master:9101/metrics.
+# Le driver tourne dans le conteneur spark-realtime : Prometheus lit spark-realtime:9101/metrics.
 METRICS_PORT = 9101
 INPUT_RATE = Gauge("kmarket_stream_input_rows_per_second", "Événements reçus par seconde (dernier lot)", ["query"])
 PROCESS_RATE = Gauge("kmarket_stream_processed_rows_per_second", "Événements traités par seconde (dernier lot)", ["query"])
@@ -138,8 +147,16 @@ def read(topic: str, schema: StructType):
                .withColumn("occurred_at", col("occurred_at").cast("timestamp")))
 
 def orders_per_minute(orders):
-    """KPI par minute d'événement. Le CA n'est compté qu'au passage à « paid »."""
+    """KPI par minute d'événement, selon docs/kpi-definitions.md (contrat commun avec le batch du lake).
+
+    Les passages « paid → cancelled » (commande remboursée) sont comptés à part : dashboard-service
+    affiche le net (payées − annulées après paiement), comme le batch du lake, qui ne voit que le
+    statut final et exclut les commandes annulées. Des compteurs séparés plutôt qu'un −1 : les
+    colonnes de analytics.kpi_minute restent positives (CHECK >= 0), et le remboursé reste visible.
+    """
     becomes_paid = (col("status") == "paid") & (col("previous_status").isNull() | (col("previous_status") != "paid"))
+    # Seule transition qui annule un paiement (OrderStatus.java : PAID → CANCELLED ; PREPARING ne s'annule pas).
+    paid_then_cancelled = (col("status") == "cancelled") & (col("previous_status") == "paid")
     becomes_failed = (col("status") == "payment_failed") & (col("previous_status").isNull() | (col("previous_status") != "payment_failed"))
     return (orders
             .withWatermark("occurred_at", WATERMARK)
@@ -148,6 +165,8 @@ def orders_per_minute(orders):
             .agg(sum_(when(col("event_type") == "order_placed", 1).otherwise(0)).alias("orders_placed"),
                  sum_(when(becomes_paid, 1).otherwise(0)).alias("orders_paid"),
                  sum_(when(becomes_paid, col("total_cents")).otherwise(0)).alias("revenue_cents"),
+                 sum_(when(paid_then_cancelled, 1).otherwise(0)).alias("orders_refunded"),
+                 sum_(when(paid_then_cancelled, col("total_cents")).otherwise(0)).alias("refunded_cents"),
                  sum_(when(becomes_failed, 1).otherwise(0)).alias("payments_failed")))
 
 
@@ -199,11 +218,13 @@ HAVING SUM(net_units) > 0
 """
 
 KPI_UPSERT = """
-INSERT INTO analytics.kpi_minute (window_start, window_end, orders_placed, orders_paid, revenue_cents, payments_failed, updated_at)
-VALUES (%s, %s, %s, %s, %s, %s, now())
+INSERT INTO analytics.kpi_minute (window_start, window_end, orders_placed, orders_paid, revenue_cents,
+                                  orders_refunded, refunded_cents, payments_failed, updated_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
 ON CONFLICT (window_start) DO UPDATE SET
   orders_placed = EXCLUDED.orders_placed, orders_paid = EXCLUDED.orders_paid,
-  revenue_cents = EXCLUDED.revenue_cents, payments_failed = EXCLUDED.payments_failed, updated_at = now()
+  revenue_cents = EXCLUDED.revenue_cents, orders_refunded = EXCLUDED.orders_refunded,
+  refunded_cents = EXCLUDED.refunded_cents, payments_failed = EXCLUDED.payments_failed, updated_at = now()
 """
 
 DEMAND_UPSERT = """
@@ -235,8 +256,23 @@ ON CONFLICT (warehouse_id) DO UPDATE SET
 WHERE EXCLUDED.measured_at > warehouse_fill.measured_at              -- jamais un état plus ancien sur un plus récent
 """
 
+_alerts_lock = threading.Lock()   # appelée par le lot « demand » et par keep_alive : jamais deux à la fois
+_activity_lock = threading.Lock()  # idem pour le lot « kpi_orders »
+
+
+def evaluate_activity_alerts(conn):
+    """Échecs de paiement et pic de commandes, sur les 5 dernières minutes de kpi_minute."""
+    with _activity_lock:
+        activity_alerts.evaluate(conn)
+
+
 def evaluate_stock_alerts(conn):
     """Rupture proche : rythme de vente (5 dernières minutes) comparé au stock restant lu par l'API Stock."""
+    with _alerts_lock:
+        _evaluate_stock_alerts(conn)
+
+
+def _evaluate_stock_alerts(conn):
     selling = conn.execute(SELLING, (HORIZON_MINUTES,)).fetchall()
     if selling:
         ids = ",".join(str(pid) for pid, _ in selling[:200])                  # l'API accepte 200 ids maximum
@@ -296,10 +332,41 @@ log.info("métriques du flux sur :%d/metrics", METRICS_PORT)
 orders = read("orders.events", ORDER_EVENT)
 stock = read("inventory.stock-changed", STOCK_EVENT)
 to_postgres(orders_per_minute(orders), "kpi_orders", KPI_UPSERT,
-            ["window_start", "window_end", "orders_placed", "orders_paid", "revenue_cents", "payments_failed"])
+            ["window_start", "window_end", "orders_placed", "orders_paid", "revenue_cents",
+             "orders_refunded", "refunded_cents", "payments_failed"], after=evaluate_activity_alerts)
 to_postgres(demand_per_minute(stock), "demand", DEMAND_UPSERT,
             ["window_start", "window_end", "product_id", "net_units"], after=evaluate_stock_alerts)
 # near_full apparaît deux fois : la 2e alimente le CASE de near_full_since (paramètres positionnels).
 to_postgres(warehouse_fill(stock), "warehouse_fill", FILL_UPSERT,
             ["warehouse_id", "used_units", "capacity_units", "fill_rate", "near_full", "measured_at", "near_full"])
+HEARTBEAT_UPSERT = """
+INSERT INTO analytics.stream_heartbeat (job, alive_at) VALUES ('realtime', now())
+ON CONFLICT (job) DO UPDATE SET alive_at = now()
+"""
+
+
+def keep_alive(queries):
+    """Sans événement, aucun lot n'écrit : l'écran croirait le flux arrêté et les alertes resteraient figées.
+    Toutes les 15 s, si les requêtes tournent, on note que le job est vivant ; toutes les 60 s, on réévalue les
+    alertes d'activité (un pic retombe, des refus anciens sortent des 5 dernières minutes) et les ruptures proches (un produit qui ne se vend plus depuis 5 min n'est plus en danger, un stock réapprovisionné
+    tient plus longtemps). Le thread s'arrête avec le driver : plus de signal, l'écran affiche « flux arrêté »."""
+    last_alerts = 0.0
+    while True:
+        time.sleep(HEARTBEAT_SECONDS)
+        try:
+            with psycopg.connect(DSN, options="-c TimeZone=UTC") as conn:
+                if all(q.isActive for q in queries):
+                    conn.execute(HEARTBEAT_UPSERT)
+                    conn.commit()
+                if time.monotonic() - last_alerts >= ALERTS_EVERY_SECONDS:
+                    last_alerts = time.monotonic()
+                    evaluate_activity_alerts(conn)   # SQL seul : passe même si l'API Stock ne répond pas
+                    conn.commit()
+                    evaluate_stock_alerts(conn)
+        except Exception:
+            ERRORS.labels("demand").inc()
+            log.exception("signal de vie ou réévaluation des alertes impossible")
+
+
+threading.Thread(target=keep_alive, args=(list(spark.streams.active),), name="keep-alive", daemon=True).start()
 spark.streams.awaitAnyTermination()

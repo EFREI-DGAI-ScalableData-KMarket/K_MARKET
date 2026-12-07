@@ -24,3 +24,6 @@ metastore_db/
 .idea/
 .vscode/
 .DS_Store
+
+# trafic lancé par make traffic-start
+.traffic.log

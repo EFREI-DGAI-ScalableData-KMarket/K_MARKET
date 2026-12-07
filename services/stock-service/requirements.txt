@@ -8,6 +8,8 @@ PyJWT
 pytest
 prometheus-fastapi-instrumentator
 confluent-kafka
+# Export des entrepôts vers la zone raw du data lake (MinIO)
+minio==7.2.*
 # Traces OpenTelemetry (instrumentation automatique, envoi OTLP/HTTP vers Jaeger)
 opentelemetry-distro
 opentelemetry-exporter-otlp-proto-http

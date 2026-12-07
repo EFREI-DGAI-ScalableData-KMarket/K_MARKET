@@ -7,6 +7,8 @@ pytest
 PyJWT
 httpx
 prometheus-fastapi-instrumentator
+minio>=7.2.0
+apscheduler>=3.10.0
 # Traces OpenTelemetry (instrumentation automatique, envoi OTLP/HTTP vers Jaeger)
 opentelemetry-distro
 opentelemetry-exporter-otlp-proto-http

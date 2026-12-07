@@ -107,12 +107,18 @@ public class StockRestClient implements StockClient {
 
     @Override
     public StockOperationOutcome commit(int orderId) {
-        return orderScopedOperation("/stock/commit", orderId, "commit");
+        return orderScopedOperation("/stock/commit", orderId, "commit", false);
     }
 
     @Override
     public StockOperationOutcome release(int orderId) {
-        return orderScopedOperation("/stock/release", orderId, "release");
+        return orderScopedOperation("/stock/release", orderId, "release", false);
+    }
+
+    @Override
+    public StockOperationOutcome createShipment(int orderId) {
+        // 409 = the order already has its shipment (e.g. a retry after a lost response): done.
+        return orderScopedOperation("/shipments", orderId, "shipment", true);
     }
 
     /**
@@ -120,8 +126,10 @@ public class StockRestClient implements StockClient {
      * {@code {order_id}} body and are idempotent. Classifies the response into a
      * {@link StockOperationOutcome} (2xx → DONE, 404 → NOT_FOUND, anything else/transport →
      * UNCERTAIN) so the Saga never assumes a timeout meant the operation failed.
+     * Also used for {@code POST /shipments}, where {@code conflictIsDone} maps 409 to DONE.
      */
-    private StockOperationOutcome orderScopedOperation(String uri, int orderId, String action) {
+    private StockOperationOutcome orderScopedOperation(String uri, int orderId, String action,
+                                                       boolean conflictIsDone) {
         String token;
         try {
             token = tokenProvider.getToken();
@@ -144,6 +152,10 @@ public class StockRestClient implements StockClient {
                         long ms = (System.nanoTime() - startNanos) / 1_000_000;
                         if (status != null && status.is2xxSuccessful()) {
                             log.debug("Stock {} order={} -> DONE (HTTP {}, {} ms)", action, orderId, code, ms);
+                            return StockOperationOutcome.DONE;
+                        }
+                        if (conflictIsDone && status == HttpStatus.CONFLICT) {
+                            log.info("Stock {} order={} -> DONE (HTTP 409: already done, {} ms)", action, orderId, ms);
                             return StockOperationOutcome.DONE;
                         }
                         if (status == HttpStatus.NOT_FOUND) {

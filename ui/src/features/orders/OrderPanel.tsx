@@ -49,6 +49,11 @@ export function OrderPanel({ id, onClose }: { id: number; onClose: () => void })
           <>
             <StatusSteps status={o.status} />
             <OrderActions id={o.id} status={o.status} />
+            {(o.status === 'preparing' || o.status === 'shipped') && (
+              <p className="m-0 text-xs text-muted">
+                L'expédition et la livraison se suivent dans l'onglet Logistique : la commande avance avec son expédition.
+              </p>
+            )}
 
             <section className="flex flex-col gap-0.5 rounded-2xl bg-surface-2 p-4">
               <h3 className="m-0 mb-1 text-xs font-semibold text-muted">Client</h3>

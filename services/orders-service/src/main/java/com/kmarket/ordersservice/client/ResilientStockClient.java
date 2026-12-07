@@ -65,6 +65,14 @@ public class ResilientStockClient implements StockClient {
         );
     }
 
+    @Override
+    public StockOperationOutcome createShipment(int orderId) {
+        return guard(
+                () -> delegate.createShipment(orderId),
+                StockOperationOutcome.UNCERTAIN
+        );
+    }
+
     private <T> T guard(
             Supplier<T> call,
             T whenUnavailable) {

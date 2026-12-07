@@ -3,8 +3,10 @@ info:
   title: K-Market — Dashboard (Vue d'ensemble)
   version: v1
   description: >
-    Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics).
-    Le service ne fait que lire ce schéma ; il n'appelle aucun autre service.
+    Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics),
+    comparés à la veille calculée par le batch du data lake (MinIO, table Delta consumption/sales_hourly).
+    Le service lit ces deux sources ; il n'appelle aucun autre service. Règles des KPI, communes aux deux sources :
+    docs/kpi-definitions.md. Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
 servers:
   - url: /v1
 security:
@@ -21,6 +23,68 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Summary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/kpi/{kpi}:
+    get:
+      summary: Détail d'un KPI heure par heure, aujourd'hui et hier (clic sur un KPI de la Vue d'ensemble)
+      description: >
+        Rôles : admin, catalog_manager, analyst, logistics. Heures locales (Europe/Paris). Aujourd'hui vient du flux
+        (schéma analytics), hier du lake (consumption/sales_hourly). Le panier moyen d'une heure est calculé à partir
+        des sommes de cette heure (CA ÷ commandes payées), jamais comme une moyenne de moyennes.
+      operationId: getDashboardKpi
+      parameters:
+        - name: kpi
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/KpiName" }
+      responses:
+        "200":
+          description: Les 24 heures d'aujourd'hui et d'hier
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KpiDetail" }
+        "400":
+          description: KPI inconnu
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/logistics:
+    get:
+      summary: Onglet Logistique — remplissage des entrepôts et historique sur 24 h
+      description: >
+        Rôles : admin, analyst, logistics (comme GET /v1/warehouses dans la matrice du sujet ; pas catalog_manager).
+        État courant des entrepôts : job Spark temps réel (Kafka → schéma analytics, quelques secondes), comme les
+        alertes de saturation de la vue d'ensemble ; à défaut (flux arrêté), le dernier calcul du lake.
+        Historique 24 h : zone consumption du data lake (docs/lake-logistics-tables.md), recalculée par Spark toutes
+        les 10 min ; l'heure en cours de l'historique prend la valeur du flux.
+        Ni flux ni lake : 200 avec status no_data et des listes vides.
+        Les expéditions (comptes par statut, liste, passage à l'étape suivante) viennent du service Stock (/v1/shipments).
+      operationId: getDashboardLogistics
+      responses:
+        "200":
+          description: Chiffres de l'onglet Logistique
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogisticsSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/data-catalog:
+    get:
+      summary: Page « Données » — catalogue du data lake
+      description: >
+        Rôles : admin, analyst. Catalogue écrit par le pipeline du lake à chaque passage
+        (metadata/data_catalog, Delta, data-pipeline/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
+        zone, service source, responsables (rôle et compte), champs personnels, lignes et version Delta (ou, pour
+        un dossier raw en JSON, nombre de fichiers) et date de mise à jour.
+        Lake arrêté ou catalogue pas encore écrit : 200 avec status unavailable et une liste vide.
+      operationId: getDataCatalog
+      responses:
+        "200":
+          description: Catalogue du lake
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DataCatalog" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /health:
@@ -54,14 +118,126 @@ components:
       properties:
         code: { type: string, example: FORBIDDEN }
         message: { type: string }
+    KpiName:
+      type: string
+      enum: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]
+    HistoryStatus:
+      type: string
+      description: >
+        ok : la veille est dans le lake ; too_early : avant 01:00, aucune heure pleine à comparer (summary seulement) ;
+        no_history : la veille n'est pas encore calculée par le batch, ou le lake est injoignable
+      enum: [ok, too_early, no_history]
+    KpiComparison:
+      type: object
+      required: [today, yesterday, change_pct]
+      properties:
+        today: { type: [integer, "null"], description: "Aujourd'hui, de 00:00 à la fin de la dernière heure pleine" }
+        yesterday: { type: [integer, "null"], description: "Hier, sur les mêmes heures" }
+        change_pct: { type: [number, "null"], description: "(today − yesterday) ÷ yesterday × 100, arrondi à 0,1 ; null si yesterday est nul ou vaut 0" }
+    KpiDetail:
+      type: object
+      required: [kpi, unit, history_status, history_as_of, hours]
+      properties:
+        kpi: { $ref: "#/components/schemas/KpiName" }
+        unit: { type: string, enum: [count, cents] }
+        history_status: { $ref: "#/components/schemas/HistoryStatus" }
+        history_as_of: { type: [string, "null"], format: date-time, description: "Fin du calcul de la veille dans le lake (computed_at)" }
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 24
+          items:
+            type: object
+            required: [hour, today, yesterday]
+            properties:
+              hour: { type: integer, minimum: 0, maximum: 23, description: "Heure locale (Europe/Paris)" }
+              today: { type: [integer, "null"], description: "null pour une heure pas encore commencée" }
+              yesterday: { type: [integer, "null"], description: "null sans historique" }
+    DataCatalog:
+      type: object
+      required: [status, datasets]
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [dataset_name, zone, path, source_service, business_owner, technical_owner, description,
+                       pii_fields, format, file_count, row_count, delta_version, last_updated_at, catalog_updated_at]
+            properties:
+              dataset_name: { type: string }
+              zone: { type: string, enum: [raw, staging, curated, consumption] }
+              path: { type: string, description: "Chemin dans le bucket (ex. staging/orders/orders)" }
+              source_service: { type: [string, "null"] }
+              business_owner: { type: [string, "null"] }
+              technical_owner: { type: [string, "null"] }
+              description: { type: [string, "null"] }
+              pii_fields: { type: [string, "null"], description: "Champs personnels et leur traitement" }
+              format: { type: string, enum: [delta, json], description: "json : dossier raw (fichiers bruts, sans version Delta)" }
+              file_count: { type: [integer, "null"], description: "Dossiers raw : nombre de fichiers de données" }
+              row_count: { type: [integer, "null"], description: "null : table pas encore écrite" }
+              delta_version: { type: [integer, "null"] }
+              last_updated_at: { type: [string, "null"], format: date-time }
+              catalog_updated_at: { type: [string, "null"], format: date-time }
+    LogisticsSummary:
+      type: object
+      required: [status, fill_source, live_as_of, data_as_of, near_full_threshold, warehouses, history]
+      properties:
+        status:
+          type: string
+          enum: [ok, no_data]
+          description: "no_data : ni le flux temps réel ni le lake n'ont de remplissage d'entrepôt"
+        fill_source:
+          type: [string, "null"]
+          enum: [stream, lake, null]
+          description: "Source de l'état courant (warehouses) : stream (job temps réel) ou lake (flux arrêté) ; null si no_data"
+        live_as_of:
+          type: [string, "null"]
+          format: date-time
+          description: Dernière écriture du job temps réel dans analytics.warehouse_fill ; null si fill_source vaut lake
+        data_as_of:
+          type: [string, "null"]
+          format: date-time
+          description: Fin du dernier calcul dans le lake (computed_at le plus récent des trois tables)
+        near_full_threshold: { type: number, example: 0.9, description: "Seuil de saturation proche (fill_rate strictement supérieur)" }
+        warehouses:
+          type: array
+          description: État courant, un élément par entrepôt, triés par identifiant (flux temps réel, sinon lake)
+          items:
+            type: object
+            required: [warehouse_id, name, used_units, capacity_units, fill_rate, status, measured_at]
+            properties:
+              warehouse_id: { type: integer }
+              name: { type: string }
+              used_units: { type: integer }
+              capacity_units: { type: integer }
+              fill_rate: { type: number, description: "used_units / capacity_units, de 0 à 1" }
+              status: { type: string, enum: [normal, near_full], description: "near_full si fill_rate > near_full_threshold" }
+              measured_at: { type: [string, "null"], format: date-time, description: "Heure du dernier événement de stock pris en compte ; null si l'entrepôt n'a encore aucun mouvement" }
+        history:
+          type: array
+          description: Taux de remplissage par heure sur les 24 dernières heures, par entrepôt puis par heure croissante
+          items:
+            type: object
+            required: [warehouse_id, hour, fill_rate]
+            properties:
+              warehouse_id: { type: integer }
+              hour: { type: string, format: date-time, description: "Début de l'heure" }
+              fill_rate: { type: number, description: "Dernière valeur connue dans cette heure ; pour l'heure en cours, la valeur du flux si fill_source vaut stream" }
     Summary:
       type: object
-      required: [data_as_of, today, hourly, stock_alerts, warehouses]
+      required: [data_as_of, stream_alive_at, today, hourly, stock_alerts, activity_alerts, warehouses, comparison]
       properties:
         data_as_of:
           type: [string, "null"]
           format: date-time
-          description: Dernière écriture du flux ; null si le flux n'a encore rien produit
+          description: Dernière écriture de résultats par le flux (donc dernier événement traité) ; null si rien encore
+        stream_alive_at:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            Dernier signal de vie du job temps réel (toutes les 15 s, même sans événement). Ancien de plus de 2 min
+            ou null : flux arrêté. Récent avec un data_as_of ancien : flux actif, simplement aucun événement.
         today:
           type: object
           required: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]
@@ -92,6 +268,38 @@ components:
               units_per_minute: { type: number }
               minutes_left: { type: number }
               raised_at: { type: string, format: date-time }
+        activity_alerts:
+          type: array
+          description: >-
+            Alertes d'activité actives, calculées par le job temps réel sur les 5 dernières minutes
+            (spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
+            order_spike : au moins 20 commandes et 3 fois la moyenne par 5 minutes de l'heure précédente.
+          items:
+            type: object
+            required: [kind, observed, reference, raised_at]
+            properties:
+              kind: { type: string, enum: [payment_failures, order_spike] }
+              observed: { type: integer, description: "Refus (payment_failures) ou commandes (order_spike) sur 5 minutes" }
+              reference: { type: number, description: "Part des paiements refusés en % (payment_failures) ou moyenne par 5 minutes de l'heure précédente (order_spike)" }
+              raised_at: { type: string, format: date-time, description: "Début de l'alerte en cours" }
+        comparison:
+          type: object
+          description: Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, règle R5)
+          required: [status, until, history_as_of, kpis]
+          properties:
+            status: { $ref: "#/components/schemas/HistoryStatus" }
+            until: { type: [string, "null"], format: date-time, description: "Fin de la période comparée (HH:00 aujourd'hui, heure de Paris) ; null si status ≠ ok" }
+            history_as_of: { type: [string, "null"], format: date-time, description: "Fin du calcul de la veille dans le lake" }
+            kpis:
+              type: [object, "null"]
+              description: null si status ≠ ok
+              required: [orders, orders_paid, revenue_cents, average_basket_cents, payments_failed]
+              properties:
+                orders: { $ref: "#/components/schemas/KpiComparison" }
+                orders_paid: { $ref: "#/components/schemas/KpiComparison" }
+                revenue_cents: { $ref: "#/components/schemas/KpiComparison" }
+                average_basket_cents: { $ref: "#/components/schemas/KpiComparison" }
+                payments_failed: { $ref: "#/components/schemas/KpiComparison" }
         warehouses:
           type: array
           items:

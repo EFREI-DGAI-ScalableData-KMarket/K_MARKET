@@ -2,17 +2,23 @@
 package com.kmarket.ordersservice.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kmarket.ordersservice.metrics.TaskHeartbeat;
 import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
 import io.minio.UploadObjectArgs;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.ResultSetMetaData;
@@ -36,6 +42,7 @@ public class OrdersRawExportJob {
     private final JdbcTemplate jdbcTemplate;
     private final MinioClient minioClient;
     private final ObjectMapper objectMapper;
+    private final TaskHeartbeat heartbeat;
 
     @Value("${minio.bucket:kmarket-lake}")
     private String bucket;
@@ -47,9 +54,29 @@ public class OrdersRawExportJob {
      * Exports:
      * - orders.orders
      * - orders.order_items
+     * - orders.customers (without sensitive auth data)
      */
+    /**
+     * Rattrapage au démarrage : l'export est planifié la nuit (2 h UTC), mais une machine éteinte ou en veille
+     * à cette heure-là (Codespace) le manquerait sans que rien ne le refasse. Un export complet au démarrage
+     * garantit un instantané récent. Dans un fil à part : MinIO absent (CI, make up sans le lake) ne bloque
+     * pas le démarrage, l'échec est seulement journalisé.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void exportOnStartup() {
+        Thread thread = new Thread(() -> {
+            try {
+                exportOrders();
+            } catch (Exception e) {
+                log.warn("Export de rattrapage au démarrage impossible (MinIO injoignable ?) : {}", e.getMessage());
+            }
+        }, "orders-export-startup");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     @Scheduled(
-            cron = "${batch.export.cron:0 0 2 * * *}",
+            cron = "${batch.export.cron:0 */10 * * * *}",
             zone = "UTC"
     )
     public void exportOrders() throws Exception {
@@ -95,12 +122,70 @@ public class OrdersRawExportJob {
                 runId
         );
 
+        // 3. Export customers (email is included for pseudonymization in Staging)
+        long customersCount = exportTable(
+                "customers",
+                """
+                SELECT id, name, email, created_at
+                FROM orders.customers
+                ORDER BY id
+                """,
+                date,
+                runId
+        );
+
+        // 4. Write manifest after all exports succeed
+        writeManifest(date, runId, ordersCount, itemsCount, customersCount);
+
+        heartbeat.success("orders_export");
         log.info(
-                "Orders Raw batch completed: runId={}, orders={}, items={}",
+                "Orders Raw batch completed: runId={}, orders={}, items={}, customers={}",
                 runId,
                 ordersCount,
-                itemsCount
+                itemsCount,
+                customersCount
         );
+    }
+
+    /**
+     * Writes a manifest file after all exports complete successfully.
+     * This allows downstream jobs to verify batch completeness.
+     */
+    private void writeManifest(
+            String date,
+            String runId,
+            long ordersCount,
+            long itemsCount,
+            long customersCount
+    ) throws Exception {
+
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("run_id", runId);
+        manifest.put("snapshot_date", date);
+        manifest.put("completed_at", Instant.now().toString());
+        manifest.put("datasets", Map.of(
+                "orders", ordersCount,
+                "order_items", itemsCount,
+                "customers", customersCount
+        ));
+        manifest.put("status", "complete");
+
+        String manifestJson = objectMapper.writeValueAsString(manifest);
+        byte[] manifestBytes = manifestJson.getBytes(StandardCharsets.UTF_8);
+
+        String manifestPath = "raw/orders/_manifests/snapshot_date=" + date
+                + "/run_" + runId + ".json";
+
+        minioClient.putObject(
+                PutObjectArgs.builder()
+                        .bucket(bucket)
+                        .object(manifestPath)
+                        .stream(new ByteArrayInputStream(manifestBytes), manifestBytes.length, -1)
+                        .contentType("application/json")
+                        .build()
+        );
+
+        log.info("Manifest written: {}/{}", bucket, manifestPath);
     }
 
     /**
