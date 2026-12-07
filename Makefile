@@ -1,4 +1,4 @@
-.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock test-e2e clean-test-data migrate migrate-orders-outbox migrate-inventory-outbox migrate-idempotency-hash migrate-order-items-product-name migrate-order-status-rejected spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
+.PHONY: help up up-lake up-stream up-spark up-lake-stream up-all down reset reset-all seed reseed logs orders-logs orders-events payment-logs psql mongo explain backup restore-test kafka spark minio mc mc-ls mc-up share-minio traffic kafka-tail fix-net test-catalog test-stock test-e2e clean-test-data spark-submit spark-logs spark-restart realtime realtime-stop raw-ingest raw-ingest-stop jobs-logs status traffic-start traffic-stop test-spark reset-checkpoints lake-raw-to-staging lake-staging-to-curated lake-curated-to-consumption lake-run lake-verify lake-history lake-catalog lake-logistics lake-export-warehouses lake-export-orders lake-export-catalog
 help:            ## Liste les commandes
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
@@ -6,11 +6,9 @@ help:            ## Liste les commandes
 	@echo "Fichier .env absent : cp .env.example .env, puis remplacez les valeurs." && exit 1
 
 # --- Démarrage par profil -------------------------------------------------
-# Recette commune : démarre la pile puis applique les migrations idempotentes
-# (ex. création de orders.outbox sur une base déjà initialisée). $(1) = profils.
+# $(1) = profils.
 define compose_up
 	docker compose $(1) up -d --build
-	$(MAKE) migrate
 endef
 
 SPARK_SUBMIT = docker compose exec spark-master /opt/spark/bin/spark-submit \
@@ -112,47 +110,6 @@ share-minio:     ## Partage MinIO sur Internet via tunnel SSH, sans VPN (make sh
 explain:         ## Démo EXPLAIN avant/après index (après make reseed ORDERS=500000)
 	docker compose exec -T postgres psql -U postgres -d kmarket -X < data/demo/explain.sql
 
-# --- Migrations (idempotentes) sur une base déjà initialisée --------------
-# Les scripts data/postgres/*.sql ne tournent qu'au premier démarrage (volume vide).
-# Ces migrations ajoutent ce qui manque aux bases existantes et sont rejouables.
-migrate: .env    ## Applique toutes les migrations idempotentes (lancé aussi par `make up`)
-	$(MAKE) migrate-orders-outbox
-	$(MAKE) migrate-inventory-outbox
-	$(MAKE) migrate-idempotency-hash
-	$(MAKE) migrate-order-items-product-name
-	$(MAKE) migrate-order-status-rejected
-	$(MAKE) migrate-analytics
-
-migrate-orders-outbox: .env  ## Crée orders.outbox + droits si absents (transactional outbox)
-	@echo "Attente de PostgreSQL..."
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 -X \
-	  < data/postgres/migrations/2026_add_orders_outbox.sql
-
-migrate-inventory-outbox: .env  ## Crée inventory.outbox + droits si absents (sinon /stock/reserve -> 500)
-	@echo "Attente de PostgreSQL..."
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 -X \
-	  < data/postgres/migrations/2026_add_inventory_outbox.sql
-
-migrate-idempotency-hash: .env  ## Ajoute idempotency_keys.request_hash si absent (même clé + requête différente -> 409)
-	@echo "Attente de PostgreSQL..."
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 -X \
-	  < data/postgres/migrations/2026_add_idempotency_request_hash.sql
-
-migrate-order-items-product-name: .env  ## Ajoute order_items.product_name si absent (GET /orders n'appelle plus le Catalogue)
-	@echo "Attente de PostgreSQL..."
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 -X \
-	  < data/postgres/migrations/2026_add_order_items_product_name.sql
-
-migrate-order-status-rejected: .env  ## Ajoute le statut 'rejected' (stock insuffisant) à orders.orders
-	@echo "Attente de PostgreSQL..."
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	docker compose exec -T postgres psql -U postgres -d kmarket -v ON_ERROR_STOP=1 -X \
-	  < data/postgres/migrations/2026_add_order_status_rejected.sql
-
 backup:          ## Sauvegarde PostgreSQL + MongoDB dans backups/
 	./scripts/backup.sh
 
@@ -227,12 +184,6 @@ test-spark:      ## Tests Spark sans Kafka ni MinIO (alertes, ingestion raw, KPI
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_consumption_kpis.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[1]" /opt/spark/jobs/tests/test_logistics_pipeline.py
 	docker compose exec spark-master /opt/spark/bin/spark-submit --master "local[2]" /opt/spark/jobs/tests/test_pipeline_end_to_end.py
-
-migrate-analytics: .env  ## Crée le schéma analytics et le rôle analytics_svc (résultats de Spark), rejouable
-	@until docker compose exec -T postgres pg_isready -U postgres -d kmarket -q; do sleep 1; done
-	@set -a && . ./.env && set +a && docker compose exec -T postgres psql -U postgres -d kmarket -X \
-	  	  -v analytics_password="$$ANALYTICS_DB_PASSWORD" -v dashboard_password="$$DASHBOARD_DB_PASSWORD" < data/postgres/migrations/2026_add_analytics.sql
-
 
 test-dashboard: .env  ## Tests d'intégration du service Dashboard (pile lancée)
 	@set -a && . ./.env && set +a && python -m pytest services/dashboard-service/tests -q

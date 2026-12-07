@@ -564,8 +564,7 @@ def main():
                 execute_values(cur, sql, rows, page_size=5000)
 
             if args.reset:
-                # L'outbox Orders existe après migration et peut contenir des événements
-                # issus des anciennes commandes. On le purge également s'il existe.
+                # Purge aussi les événements des anciennes commandes dans l'outbox.
                 tables = list(PG_TABLES)
                 cur.execute("SELECT to_regclass('orders.outbox') IS NOT NULL")
                 if cur.fetchone()[0]:

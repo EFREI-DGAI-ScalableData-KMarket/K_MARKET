@@ -546,7 +546,7 @@ services:
 
   # Jobs de streaming, lancés avec la pile (make up-all) au lieu d'un terminal chacun.
   # Le driver tourne dans ce conteneur (mode client) : les exécuteurs du worker le rappellent par son hostname.
-  # S'il s'arrête (Kafka, Postgres ou la migration analytics pas encore prêts), Docker le relance ;
+  # S'il s'arrête (Kafka, Postgres ou le schéma analytics pas encore prêts), Docker le relance ;
   # les checkpoints (volume partagé avec le worker) le font repartir où il en était.
   spark-realtime:
     build: ./spark
