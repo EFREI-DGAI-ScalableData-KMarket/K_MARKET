@@ -22,12 +22,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** Admin-only management of technical-service API keys. Restricted to role {@code admin} in SecurityConfig. */
 @RestController
 @RequestMapping("/admin/api-keys")
 @RequiredArgsConstructor
 public class AdminApiKeyController {
-
     private final AuthService authService;
 
     @GetMapping

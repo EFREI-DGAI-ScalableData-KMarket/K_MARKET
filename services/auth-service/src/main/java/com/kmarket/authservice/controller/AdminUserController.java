@@ -19,12 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** Admin-only account management. Access is restricted to role {@code admin} in SecurityConfig. */
 @RestController
 @RequestMapping("/admin/users")
 @RequiredArgsConstructor
 public class AdminUserController {
-
     private final AuthService authService;
 
     @GetMapping

@@ -19,18 +19,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-
 import com.kmarket.authservice.security.JwtService;
 import io.jsonwebtoken.JwtException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** Public authentication endpoints: login, token refresh/exchange, logout and profile. */
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
 public class AuthController {
-
     private final AuthService authService;
     private final JwtService jwtService;
 
@@ -52,13 +49,8 @@ public class AuthController {
         return authService.exchangeApiKey(apiKey);
     }
 
-    /**
-     * Contrôle du jeton pour la gateway (ForwardAuth Traefik).
-     * Vérifie seulement la signature, l'émetteur et l'expiration : les rôles (403)
-     * restent contrôlés par chaque service.
-     * mode=strict (défaut) : jeton obligatoire. mode=optional (catalogue) : sans jeton, ça passe ;
-     * avec un jeton invalide, 401.
-     */
+    // ForwardAuth de la gateway : signature, émetteur et expiration seulement (401).
+    // Les rôles (403) restent contrôlés par chaque service. mode=optional : sans jeton, ça passe.
     @GetMapping("/verify")
     public ResponseEntity<Void> verify(
             @RequestHeader(name = "Authorization", required = false) String authorization,
@@ -87,7 +79,6 @@ public class AuthController {
         if (authentication == null || authentication.getName() == null) {
             throw ApiException.unauthorized("Authentication required");
         }
-        //Assure the token is from non-tech-service account -> forbidden
         rejectServiceAccounts(authentication);
         authService.logout(Integer.valueOf(authentication.getName()));
     }
@@ -97,7 +88,6 @@ public class AuthController {
         if (authentication == null || authentication.getName() == null) {
             throw ApiException.unauthorized("Authentication required");
         }
-        //Assure the token is from non-tech-service account -> forbidden
         rejectServiceAccounts(authentication);
         User user = authService.getById(Integer.valueOf(authentication.getName()));
         return UserResponse.from(user);

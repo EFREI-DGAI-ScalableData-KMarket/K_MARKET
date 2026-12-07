@@ -20,17 +20,12 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * A Market team member from {@code auth.users}.
- * Password is stored as a bcrypt hash, never in clear text.
- */
 @Entity
 @Table(name = "users", schema = "auth")
 @Getter
 @Setter
 @NoArgsConstructor
 public class User {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

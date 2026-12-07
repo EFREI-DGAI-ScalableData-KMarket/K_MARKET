@@ -23,19 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Proves that concurrent duplicate capture requests sharing one {@code Idempotency-Key}
- * cannot double-charge: the {@code UNIQUE (idempotency_key)} constraint in PostgreSQL lets
- * exactly one insert win, so only a single {@code payments} row is ever created. Losers
- * either replay the winner's result or get a {@code 409}, never a second charge.
- *
- * <p>Runs against a real (Testcontainers) PostgreSQL; the race is only meaningful against
- * a real database enforcing the unique constraint.</p>
- */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class PaymentConcurrencyIntegrationTest {
-
     private static final int THREADS = 8;
 
     @Autowired
@@ -64,14 +54,12 @@ class PaymentConcurrencyIntegrationTest {
 
         try {
             List<Callable<PaymentResponse>> tasks = java.util.Collections.nCopies(THREADS, (Callable<PaymentResponse>) () -> {
-                // Release all threads at the same instant to maximise contention.
                 startLine.await();
                 try {
                     PaymentResponse r = paymentService.capture(key, request);
                     succeeded.incrementAndGet();
                     return r;
                 } catch (ApiException ex) {
-                    // The loser of the UNIQUE race sees a 409 CONFLICT - never a double charge.
                     assertThat(ex.getStatus().value()).isEqualTo(409);
                     conflicts.incrementAndGet();
                     return null;
@@ -86,14 +74,11 @@ class PaymentConcurrencyIntegrationTest {
             pool.shutdownNow();
         }
 
-        // The database enforced single-charge: exactly one row for the key/order.
         assertThat(paymentRepository.count()).isEqualTo(1);
         assertThat(paymentRepository.findByIdempotencyKey(key)).isPresent();
         assertThat(paymentRepository.findFirstByOrderIdOrderByIdDesc(orderId)).isPresent();
 
-        // Every caller got a definite answer (either the payment or a conflict).
         assertThat(succeeded.get() + conflicts.get()).isEqualTo(THREADS);
-        // At least one caller observed the created/replayed payment.
         assertThat(succeeded.get()).isGreaterThanOrEqualTo(1);
     }
 }

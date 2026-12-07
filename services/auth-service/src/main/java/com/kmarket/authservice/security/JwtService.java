@@ -4,7 +4,6 @@ import com.kmarket.authservice.config.JwtProperties;
 import com.kmarket.authservice.entity.Role;
 import com.kmarket.authservice.entity.User;
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.stereotype.Service;
@@ -15,10 +14,8 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 
-/** Issues and validates signed (HS256) JWT access tokens. */
 @Service
 public class JwtService {
-
     private final JwtProperties properties;
     private final SecretKey signingKey;
 
@@ -27,7 +24,6 @@ public class JwtService {
         this.signingKey = Keys.hmacShaKeyFor(properties.secret().getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Builds a short-lived access token whose subject is the user id and that carries the roles. */
     public String generateAccessToken(User user) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(properties.accessTokenTtlSeconds());
@@ -43,11 +39,6 @@ public class JwtService {
                 .compact();
     }
 
-    /**
-     * Builds a short-lived access token for a technical service account.
-     * The subject is the API-key name and the single carried role is the key's role
-     * (typically {@code service_account}).
-     */
     public String generateServiceToken(String subject, String roleName) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(properties.accessTokenTtlSeconds());
@@ -62,11 +53,6 @@ public class JwtService {
                 .compact();
     }
 
-    /**
-     * Parses and verifies the signature/expiry of a token.
-     *
-     * @throws JwtException if the token is invalid or expired
-     */
     public Claims parse(String token) {
         return Jwts.parser()
                 .verifyWith(signingKey)

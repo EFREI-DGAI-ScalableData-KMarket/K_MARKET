@@ -3,10 +3,8 @@ package com.kmarket.paymentservice.exception;
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
 
-/** Carries an HTTP status plus a machine-readable error code to the error handler. */
 @Getter
 public class ApiException extends RuntimeException {
-
     private final HttpStatus status;
     private final String code;
 

@@ -7,7 +7,6 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
-/** Body of {@code POST /admin/users} — create an account. */
 public record CreateUserRequest(
         @NotBlank @Email String email,
         @NotBlank @Size(min = 8, message = "password must be at least 8 characters") String password,

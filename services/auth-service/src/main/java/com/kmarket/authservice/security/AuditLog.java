@@ -7,17 +7,7 @@ import org.springframework.security.core.GrantedAuthority;
 
 import java.util.stream.Collectors;
 
-/**
- * Journal d'audit : une ligne par écriture réussie (sujet : pour l'admin, « chaque action est tracée dans les logs »).
- *
- * <p>Même format que les services Python, pour retrouver une action avec un seul grep
- * ({@code docker compose logs auth-service | grep AUDIT}) :
- * {@code AUDIT user=1 roles=admin action=createUser cible=utilisateur#7 détails=rôles [2]}.
- * L'auteur vient du jeton JWT vérifié ({@code sub}, rôles).
- * </p>
- */
 public final class AuditLog {
-
     private static final Logger log = LoggerFactory.getLogger("audit");
 
     private AuditLog() {

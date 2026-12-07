@@ -36,17 +36,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Web-layer (API) tests for {@link AuthController}.
- *
- * <p>Uses the {@code @WebMvcTest} slice so only the MVC stack is loaded; the real
- * {@link SecurityConfig}/{@link JwtAuthenticationFilter}/{@link JwtService} are imported so the
- * security rules of the contract are exercised, while the {@link AuthService} collaborator is mocked.
- */
 @WebMvcTest(AuthController.class)
 @Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtService.class})
 class AuthControllerTest {
-
     @Autowired
     private MockMvc mockMvc;
 
@@ -57,10 +49,6 @@ class AuthControllerTest {
 
     @MockitoBean
     private AuthService authService;
-
-    // ---------------------------------------------------------------------
-    // POST /auth/login
-    // ---------------------------------------------------------------------
 
     @Test
     @WithAnonymousUser
@@ -99,7 +87,6 @@ class AuthControllerTest {
     @Test
     @WithAnonymousUser
     void login_withInvalidBody_returnsBadRequest() throws Exception {
-        // Blank password + non-email address both violate the request constraints.
         LoginRequest body = new LoginRequest("not-an-email", "");
 
         mockMvc.perform(post("/auth/login")
@@ -110,10 +97,6 @@ class AuthControllerTest {
 
         verifyNoInteractions(authService);
     }
-
-    // ---------------------------------------------------------------------
-    // POST /auth/refresh
-    // ---------------------------------------------------------------------
 
     @Test
     @WithAnonymousUser
@@ -147,10 +130,6 @@ class AuthControllerTest {
         verifyNoInteractions(authService);
     }
 
-    // ---------------------------------------------------------------------
-    // POST /auth/token (API key exchange)
-    // ---------------------------------------------------------------------
-
     @Test
     @WithAnonymousUser
     void token_withApiKeyHeader_returnsServiceToken() throws Exception {
@@ -176,10 +155,6 @@ class AuthControllerTest {
 
         verifyNoInteractions(authService);
     }
-
-    // ---------------------------------------------------------------------
-    // GET /auth/me
-    // ---------------------------------------------------------------------
 
     @Test
     void me_withoutAuthentication_returnsUnauthorized() throws Exception {
@@ -213,10 +188,6 @@ class AuthControllerTest {
 
         verifyNoInteractions(authService);
     }
-
-    // ---------------------------------------------------------------------
-    // POST /auth/logout
-    // ---------------------------------------------------------------------
 
     @Test
     void logout_withoutAuthentication_returnsUnauthorized() throws Exception {
@@ -258,10 +229,6 @@ class AuthControllerTest {
         return user;
     }
 
-    // ---------------------------------------------------------------------
-    // GET /auth/verify (ForwardAuth de la gateway)
-    // ---------------------------------------------------------------------
-
     @Test
     @WithAnonymousUser
     void verify_withValidToken_returnsOk() throws Exception {
@@ -289,7 +256,6 @@ class AuthControllerTest {
     @Test
     @WithAnonymousUser
     void verify_withTamperedToken_optional_returnsUnauthorized() throws Exception {
-        // Jeton présent mais modifié : même en mode optional, c'est un 401 (D8).
         String token = jwtService.generateServiceToken("orders-api", "service_account") + "x";
 
         mockMvc.perform(get("/auth/verify").param("mode", "optional")
@@ -308,7 +274,6 @@ class AuthControllerTest {
     @Test
     @WithAnonymousUser
     void verify_neverCallsAuthService() throws Exception {
-        // /verify ne touche pas la base : vérification locale du jeton uniquement.
         mockMvc.perform(get("/auth/verify").param("mode", "optional"));
         verifyNoInteractions(authService);
     }

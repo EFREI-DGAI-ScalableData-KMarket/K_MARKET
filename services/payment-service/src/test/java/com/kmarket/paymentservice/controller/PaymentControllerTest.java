@@ -32,20 +32,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Web-layer tests for {@link PaymentController}.
- *
- * <p>Uses the {@code @WebMvcTest} slice so only the MVC stack is loaded; the real
- * {@link SecurityConfig} and {@link GlobalExceptionHandler} are imported so the Bearer-JWT
- * rules and the contract error mapping are exercised, while the {@link PaymentService}
- * collaborator is mocked (same approach as {@code OrderControllerTest}).</p>
- */
 @WebMvcTest(PaymentController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "app.jwt.secret=kmarket-local-development-jwt-secret-32chars")
 class PaymentControllerTest {
-
-    /** A valid {@code PaymentCreate} body: order 1234, 49,90 euros (<= 200 euros -> would succeed). */
     private static final String VALID_BODY = """
             {"order_id":1234,"amount_cents":4990,"currency":"EUR"}""";
 
@@ -59,10 +49,6 @@ class PaymentControllerTest {
         return new PaymentResponse(id, orderId, amountCents, "EUR", "succeeded", null,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"), null);
     }
-
-    // ---------------------------------------------------------------------
-    // POST /payments - happy path
-    // ---------------------------------------------------------------------
 
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
@@ -99,10 +85,6 @@ class PaymentControllerTest {
         verify(paymentService).capture(eq(key), any());
     }
 
-    // ---------------------------------------------------------------------
-    // POST /payments - declined above 200 euros (business outcome -> 422)
-    // ---------------------------------------------------------------------
-
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
     void createPayment_amountOverLimit_returnsUnprocessable() throws Exception {
@@ -124,14 +106,9 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.limit_cents").value(20000));
     }
 
-    // ---------------------------------------------------------------------
-    // POST /payments - invalid amount / currency / missing fields -> 400
-    // ---------------------------------------------------------------------
-
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
     void createPayment_invalidAmount_returnsBadRequest() throws Exception {
-        // amount_cents must be >= 1 (@Min(1)); 0 is invalid.
         mockMvc.perform(post("/payments")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -147,7 +124,6 @@ class PaymentControllerTest {
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
     void createPayment_invalidCurrency_returnsBadRequest() throws Exception {
-        // currency is restricted to EUR by the contract (@Pattern).
         mockMvc.perform(post("/payments")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -163,7 +139,6 @@ class PaymentControllerTest {
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
     void createPayment_missingRequiredFields_returnsBadRequest() throws Exception {
-        // order_id and amount_cents are both @NotNull; an empty body violates both.
         mockMvc.perform(post("/payments")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -174,10 +149,6 @@ class PaymentControllerTest {
 
         verifyNoInteractions(paymentService);
     }
-
-    // ---------------------------------------------------------------------
-    // POST /payments - Idempotency-Key header validation -> 400
-    // ---------------------------------------------------------------------
 
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
@@ -204,10 +175,6 @@ class PaymentControllerTest {
         verifyNoInteractions(paymentService);
     }
 
-    // ---------------------------------------------------------------------
-    // POST /payments - authentication / authorization
-    // ---------------------------------------------------------------------
-
     @Test
     @WithAnonymousUser
     void createPayment_withoutAuthentication_returnsUnauthorized() throws Exception {
@@ -224,7 +191,6 @@ class PaymentControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "analyst")
     void createPayment_insufficientRole_returnsForbidden() throws Exception {
-        // analyst is read-only back-office; it cannot charge a payment (role rule).
         mockMvc.perform(post("/payments")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -234,10 +200,6 @@ class PaymentControllerTest {
 
         verifyNoInteractions(paymentService);
     }
-
-    // ---------------------------------------------------------------------
-    // GET /payments/{order_id} - retrieval, not-found, auth
-    // ---------------------------------------------------------------------
 
     @Test
     @WithMockUser(username = "svc", roles = "service_account")
@@ -291,7 +253,6 @@ class PaymentControllerTest {
     @Test
     @WithMockUser(username = "7", roles = "catalog_manager")
     void getPayment_insufficientRole_returnsForbidden() throws Exception {
-        // catalog_manager is not part of the payment read roles.
         mockMvc.perform(get("/payments/1234"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));

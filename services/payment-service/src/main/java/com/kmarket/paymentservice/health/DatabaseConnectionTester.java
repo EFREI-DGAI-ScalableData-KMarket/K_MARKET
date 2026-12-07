@@ -10,19 +10,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-/**
- * Tests connectivity to the K-Market PostgreSQL datasource configured in
- * {@code application.properties} (DB {@code kmarket}, schema {@code payments},
- * role {@code payments_svc}).
- *
- * <p>Exposes {@link #testConnection()} as a reusable function and also runs it once at
- * application startup via {@link CommandLineRunner} so the result is visible in the logs.</p>
- */
 @Slf4j
 @Component
 public class DatabaseConnectionTester implements CommandLineRunner {
-
-    /** Default timeout, in seconds, for the connection validity check. */
     private static final int VALIDATION_TIMEOUT_SECONDS = 5;
 
     private final DataSource dataSource;
@@ -31,12 +21,6 @@ public class DatabaseConnectionTester implements CommandLineRunner {
         this.dataSource = dataSource;
     }
 
-    /**
-     * Opens a connection from the pool, validates it and runs a lightweight
-     * probe query ({@code SELECT 1}).
-     *
-     * @return the result of the connection test (never {@code null})
-     */
     public ConnectionTestResult testConnection() {
         try (Connection connection = dataSource.getConnection()) {
             if (!connection.isValid(VALIDATION_TIMEOUT_SECONDS)) {
@@ -70,17 +54,6 @@ public class DatabaseConnectionTester implements CommandLineRunner {
         }
     }
 
-    /**
-     * Immutable result of a connection test.
-     *
-     * @param ok               whether the connection test succeeded
-     * @param url              the JDBC URL of the tested connection (success only)
-     * @param databaseProduct  the database product name, e.g. {@code PostgreSQL} (success only)
-     * @param databaseVersion  the database product version (success only)
-     * @param user             the connected user (success only)
-     * @param message          a human-readable status message
-     * @param cause            the underlying exception on failure, otherwise {@code null}
-     */
     public record ConnectionTestResult(
             boolean ok,
             String url,
@@ -89,7 +62,6 @@ public class DatabaseConnectionTester implements CommandLineRunner {
             String user,
             String message,
             Throwable cause) {
-
         static ConnectionTestResult success(String url, String databaseProduct,
                                             String databaseVersion, String user) {
             return new ConnectionTestResult(true, url, databaseProduct, databaseVersion,

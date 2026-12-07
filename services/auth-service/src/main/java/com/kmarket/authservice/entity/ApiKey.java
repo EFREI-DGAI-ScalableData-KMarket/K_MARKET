@@ -14,18 +14,12 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 
-/**
- * A technical-service API key from {@code auth.api_keys}. Only a SHA-256 hash of
- * the key is stored; the clear value is shown to the operator once at creation.
- * A valid key is exchanged for a short-lived {@code service_account} JWT.
- */
 @Entity
 @Table(name = "api_keys", schema = "auth")
 @Getter
 @Setter
 @NoArgsConstructor
 public class ApiKey {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

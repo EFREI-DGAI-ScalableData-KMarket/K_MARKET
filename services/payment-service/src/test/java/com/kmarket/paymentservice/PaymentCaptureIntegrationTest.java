@@ -20,20 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Integration tests for the idempotent capture / lookup core of {@link PaymentService},
- * running against a real (Testcontainers) PostgreSQL seeded with the {@code payments}
- * schema. No locally installed database is required.
- *
- * <p>Covers: successful capture, over-limit decline persisted as {@code failed}, the three
- * idempotency outcomes (replay / conflict / declined-replay), lookup + not-found, and the
- * lost-response recovery scenario that lets Orders Service re-read a result safely.</p>
- */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class PaymentCaptureIntegrationTest {
-
-    /** Unique order ids per test so a shared container stays isolated between methods. */
     private static final AtomicInteger ORDER_IDS = new AtomicInteger(1_000);
 
     @Autowired
@@ -52,10 +41,6 @@ class PaymentCaptureIntegrationTest {
     private static PaymentCreateRequest request(int orderId, int amountCents) {
         return new PaymentCreateRequest(orderId, amountCents, "EUR");
     }
-
-    // ---------------------------------------------------------------------
-    // Successful payment
-    // ---------------------------------------------------------------------
 
     @Test
     void capture_validAmount_persistsSucceededPayment() {
@@ -77,10 +62,6 @@ class PaymentCaptureIntegrationTest {
         assertThat(paymentRepository.count()).isEqualTo(1);
     }
 
-    // ---------------------------------------------------------------------
-    // Declined payment above 200 euros (persisted as 'failed')
-    // ---------------------------------------------------------------------
-
     @Test
     void capture_amountOverLimit_declinesAndPersistsFailedRow() {
         String key = UUID.randomUUID().toString();
@@ -93,8 +74,6 @@ class PaymentCaptureIntegrationTest {
                     assertThat(declined.getLimitCents()).isEqualTo(20000);
                 });
 
-        // The decline is committed in its own REQUIRES_NEW transaction, so the failed row
-        // survives even though capture() ultimately threw: a retry replays the same outcome.
         Payment stored = paymentRepository.findByIdempotencyKey(key).orElseThrow();
         assertThat(stored.getStatus()).isEqualTo("failed");
         assertThat(stored.getFailureReason()).isEqualTo("amount_over_limit");
@@ -102,16 +81,11 @@ class PaymentCaptureIntegrationTest {
 
     @Test
     void capture_exactlyAtLimit_succeeds() {
-        // Only amounts strictly above the limit are declined; 200,00 euros is accepted.
         PaymentResponse result = paymentService.capture(UUID.randomUUID().toString(),
                 request(orderId, 20000));
 
         assertThat(result.status()).isEqualTo("succeeded");
     }
-
-    // ---------------------------------------------------------------------
-    // Idempotency: same key + identical request -> replay (no re-charge)
-    // ---------------------------------------------------------------------
 
     @Test
     void capture_sameKeyIdenticalRequest_replaysWithoutNewRow() {
@@ -125,22 +99,16 @@ class PaymentCaptureIntegrationTest {
         assertThat(paymentRepository.count()).isEqualTo(1);
     }
 
-    // ---------------------------------------------------------------------
-    // Idempotency: same key + different request -> 409
-    // ---------------------------------------------------------------------
-
     @Test
     void capture_sameKeyDifferentRequest_isConflict() {
         String key = UUID.randomUUID().toString();
         paymentService.capture(key, request(orderId, 4990));
 
-        // Reusing the key with a different amount is a contract conflict.
         assertThatThrownBy(() -> paymentService.capture(key, request(orderId, 5990)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
                         .isEqualTo(HttpStatus.CONFLICT));
 
-        // Reusing the key with a different order is also a conflict.
         assertThatThrownBy(() -> paymentService.capture(key, request(orderId + 1, 4990)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
@@ -149,10 +117,6 @@ class PaymentCaptureIntegrationTest {
         assertThat(paymentRepository.count()).isEqualTo(1);
     }
 
-    // ---------------------------------------------------------------------
-    // Idempotency: declined key replayed -> same 422 decline, not a 201
-    // ---------------------------------------------------------------------
-
     @Test
     void capture_declinedKeyReplayed_replaysDecline() {
         String key = UUID.randomUUID().toString();
@@ -160,7 +124,6 @@ class PaymentCaptureIntegrationTest {
         assertThatThrownBy(() -> paymentService.capture(key, request(orderId, 25000)))
                 .isInstanceOf(PaymentDeclinedException.class);
 
-        // A retry with the same key must replay the decline, never charge the order.
         assertThatThrownBy(() -> paymentService.capture(key, request(orderId, 25000)))
                 .isInstanceOf(PaymentDeclinedException.class);
 
@@ -168,10 +131,6 @@ class PaymentCaptureIntegrationTest {
         assertThat(paymentRepository.findByIdempotencyKey(key).orElseThrow().getStatus())
                 .isEqualTo("failed");
     }
-
-    // ---------------------------------------------------------------------
-    // Retrieval + not-found
-    // ---------------------------------------------------------------------
 
     @Test
     void getByOrderId_existingPayment_returnsIt() {
@@ -193,29 +152,19 @@ class PaymentCaptureIntegrationTest {
                         .isEqualTo(HttpStatus.NOT_FOUND));
     }
 
-    // ---------------------------------------------------------------------
-    // Payment result recovery after a simulated lost response
-    // ---------------------------------------------------------------------
-
     @Test
     void capture_afterLostResponse_recoversSameResultWithoutDoubleCharge() {
         String key = UUID.randomUUID().toString();
 
-        // 1. First capture succeeds and is committed in PostgreSQL...
         PaymentResponse first = paymentService.capture(key, request(orderId, 4990));
-        // 2. ...but Orders Service never sees the HTTP response (timeout / lost packet).
 
-        // 3a. Recovery path A: Orders retries POST with the SAME Idempotency-Key.
-        //     The stored result is replayed - no second charge, same payment id.
         PaymentResponse retried = paymentService.capture(key, request(orderId, 4990));
         assertThat(retried.id()).isEqualTo(first.id());
 
-        // 3b. Recovery path B: Orders reads GET /payments/{order_id} to recover the result.
         PaymentResponse recovered = paymentService.getByOrderId(orderId);
         assertThat(recovered.id()).isEqualTo(first.id());
         assertThat(recovered.status()).isEqualTo("succeeded");
 
-        // Exactly one payment row exists for the order: the customer was charged only once.
         assertThat(paymentRepository.count()).isEqualTo(1);
     }
 }

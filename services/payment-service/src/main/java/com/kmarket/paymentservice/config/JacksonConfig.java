@@ -7,14 +7,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * Provides a shared {@link ObjectMapper} so {@code OffsetDateTime} fields serialize as
- * ISO-8601 strings (not numeric timestamps), matching the platform convention. Declared
- * {@code @ConditionalOnMissingBean} so Spring Boot's auto-configured mapper is used when present.
- */
 @Configuration
 public class JacksonConfig {
-
     @Bean
     @ConditionalOnMissingBean
     public ObjectMapper objectMapper() {
