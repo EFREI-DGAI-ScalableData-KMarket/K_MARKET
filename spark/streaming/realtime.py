@@ -288,11 +288,6 @@ def to_postgres(df, name: str, sql: str, columns: list[str], after=None):
                 .option("checkpointLocation", f"{CHECKPOINTS}/{name}")
                 .queryName(name).start())
 
-def to_console(df, name: str, mode: str = "append"):
-    return (df.writeStream.format("console").option("truncate", False).outputMode(mode)
-              .option("checkpointLocation", f"/tmp/checkpoints/console-{name}")
-              .queryName(name).start())
-
 start_http_server(METRICS_PORT)
 spark.streams.addListener(StreamMetrics())
 log.info("métriques du flux sur :%d/metrics", METRICS_PORT)

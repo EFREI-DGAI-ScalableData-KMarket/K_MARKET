@@ -10,8 +10,4 @@ public record PaymentCreateRequest(
         @NotNull @Min(1) @JsonProperty("amount_cents") Integer amountCents,
         @Pattern(regexp = "EUR", message = "currency must be EUR") String currency) {
     public static final String DEFAULT_CURRENCY = "EUR";
-
-    public String effectiveCurrency() {
-        return currency == null || currency.isBlank() ? DEFAULT_CURRENCY : currency;
-    }
 }
