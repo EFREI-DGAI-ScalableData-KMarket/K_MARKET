@@ -4,11 +4,8 @@ import com.kmarket.ordersservice.client.ResilientStockClient;
 import com.kmarket.ordersservice.client.ServiceTokenProvider;
 import com.kmarket.ordersservice.client.StockClient;
 import com.kmarket.ordersservice.client.StockRestClient;
-import com.kmarket.ordersservice.client.UnconfiguredStockClient;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -21,8 +18,6 @@ import java.time.Duration;
 
 @Configuration
 public class StockConfig {
-    private static final Logger log = LoggerFactory.getLogger(StockConfig.class);
-
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
 
@@ -32,9 +27,7 @@ public class StockConfig {
                                    CircuitBreakerRegistry cbRegistry, BulkheadRegistry bulkheadRegistry) {
         String stockBaseUrl = env.getProperty("stock.base-url", "").trim();
         if (stockBaseUrl.isEmpty()) {
-            log.warn("stock.base-url is not set: orders stay 'pending' (stock cannot be reserved). "
-                    + "Set STOCK_BASE_URL to enable the Saga reservation step.");
-            return new UnconfiguredStockClient();
+            throw new IllegalStateException("stock.base-url manquant (STOCK_BASE_URL)");
         }
 
         String authBaseUrl = env.getProperty("auth.base-url", "").trim();

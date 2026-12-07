@@ -2,7 +2,6 @@ package com.kmarket.ordersservice.config;
 
 import com.kmarket.ordersservice.catalog.CatalogGraphQlClient;
 import com.kmarket.ordersservice.catalog.ProductCatalog;
-import com.kmarket.ordersservice.catalog.UnconfiguredProductCatalog;
 import com.kmarket.ordersservice.client.ResilientProductCatalog;
 import com.kmarket.ordersservice.client.ServiceTokenProvider;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
@@ -39,9 +38,7 @@ public class CatalogConfig {
                                          BulkheadRegistry bulkheadRegistry) {
         String baseUrl = env.getProperty("catalog.base-url", "").trim();
         if (baseUrl.isEmpty()) {
-            log.warn("catalog.base-url is not set: POST /orders will fail with 502 until "
-                    + "CATALOG_BASE_URL is configured and the Catalog service is reachable.");
-            return new UnconfiguredProductCatalog();
+            throw new IllegalStateException("catalog.base-url manquant (CATALOG_BASE_URL)");
         }
 
         HttpClient httpClient = HttpClient.newBuilder()
