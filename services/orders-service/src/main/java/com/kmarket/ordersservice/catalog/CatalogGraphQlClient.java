@@ -13,22 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Real {@link ProductCatalog} backed by the Catalog GraphQL service.
- *
- * <p>Issues the contract's {@code productsByIds(ids: [Int!]!)} query in a single
- * {@code POST /catalog} call. The call authenticates with the orders
- * {@code service_account} identity obtained from {@link ServiceTokenProvider} (decision
- * D6: a service calls its peers with its own technical token via its API key, never by
- * forwarding the end user's JWT). Unknown ids are omitted by Catalog and therefore absent
- * from the returned map; an unreachable or erroring Catalog surfaces as a {@code 502}
- * ({@code UPSTREAM_ERROR}) so the order fails cleanly instead of pricing against stale data.</p>
- */
 public class CatalogGraphQlClient implements ProductCatalog {
-
     private static final Logger log = LoggerFactory.getLogger(CatalogGraphQlClient.class);
 
-    /** Catalog honours at most 200 ids per {@code productsByIds} call. */
     private static final int MAX_IDS = 200;
 
     private static final String QUERY = """
@@ -71,7 +58,6 @@ public class CatalogGraphQlClient implements ProductCatalog {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            // Could not obtain a service token (auth-service down / API key rejected).
             log.warn("Catalog call aborted: no service token", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }

@@ -5,7 +5,6 @@ import com.kmarket.ordersservice.entity.Order;
 
 import java.time.OffsetDateTime;
 
-/** Response matching the {@code Order} schema of the contract. */
 public record OrderResponse(
         Integer id,
         @JsonProperty("customer_id") Integer customerId,
@@ -13,7 +12,6 @@ public record OrderResponse(
         @JsonProperty("total_cents") Integer totalCents,
         @JsonProperty("created_at") OffsetDateTime createdAt,
         @JsonProperty("updated_at") OffsetDateTime updatedAt) {
-
     public static OrderResponse from(Order order) {
         return new OrderResponse(
                 order.getId(),

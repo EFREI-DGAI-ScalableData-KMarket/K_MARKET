@@ -11,31 +11,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Real {@link StockClient} backed by the Stock service REST API ({@code POST /stock/reserve}).
- *
- * <p>Authenticates with a {@code service_account} JWT from {@link ServiceTokenProvider}
- * (the reserve endpoint is restricted to {@code service_account}/{@code admin}). The call
- * is classified into a {@link StockReservationOutcome}:</p>
- * <ul>
- *   <li>HTTP 201 → {@link StockReservationOutcome#RESERVED} (also the idempotent "already
- *       reserved" case).</li>
- *   <li>HTTP 422 → {@link StockReservationOutcome#INSUFFICIENT} (nothing reserved).</li>
- *   <li>timeout / transport error / any other status → {@link StockReservationOutcome#UNCERTAIN}:
- *       the reservation may or may not have been applied, so the order stays pending for
- *       reconciliation rather than being treated as insufficient.</li>
- * </ul>
- */
 public class StockRestClient implements StockClient {
-
     private static final Logger log = LoggerFactory.getLogger(StockRestClient.class);
 
-    /** Cap how much of an error body we log, so a large/hostile response can't flood the logs. */
     private static final int MAX_BODY_LOG_CHARS = 500;
 
     private final RestClient restClient;
     private final ServiceTokenProvider tokenProvider;
-    /** Kept for diagnostics only (logged on failures); the RestClient already has it as its base URL. */
     private final String baseUrl;
 
     public StockRestClient(RestClient.Builder builder, String baseUrl, ServiceTokenProvider tokenProvider) {
@@ -46,10 +28,9 @@ public class StockRestClient implements StockClient {
 
     @Override
     public StockReservationOutcome reserve(int orderId, List<OrderItem> lines) {
-        // Merge duplicate product lines into a single quantity per product (one reservation
-        // per product, as the Stock contract expects).
         Map<Integer, Integer> qtyByProduct = new LinkedHashMap<>();
         for (OrderItem line : lines) {
+            // Une réservation par produit, comme l'attend le contrat Stock.
             qtyByProduct.merge(line.getProductId(), line.getQuantity(), Integer::sum);
         }
         List<Map<String, Object>> items = qtyByProduct.entrySet().stream()
@@ -62,8 +43,6 @@ public class StockRestClient implements StockClient {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            // Could not even authenticate: we never sent the reserve, so nothing was applied.
-            // Still treat as UNCERTAIN so the order is reconciled rather than silently rejected.
             log.warn("Stock reserve for order {} aborted: no service token", orderId, ex);
             return StockReservationOutcome.UNCERTAIN;
         }
@@ -84,21 +63,16 @@ public class StockRestClient implements StockClient {
                             return StockReservationOutcome.RESERVED;
                         }
                         if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
-                            // Definitive business outcome: nothing reserved.
                             log.info("Stock reserve order={} -> INSUFFICIENT (HTTP 422, {} ms): {}",
                                     orderId, ms, readBody(response));
                             return StockReservationOutcome.INSUFFICIENT;
                         }
-                        // 401/403/404/409/5xx etc.: a TECHNICAL error, not "insufficient". We do not
-                        // know whether stock moved, so the order stays pending for reconciliation.
-                        // Log enough to diagnose (status + sanitized body) without leaking the token.
+                        // Erreur technique, pas un manque de stock : la commande reste pending pour la réconciliation.
                         log.warn("Stock reserve order={} -> UNCERTAIN: unexpected HTTP {} ({} ms) POST {}/stock/reserve; body={}",
                                 orderId, code, ms, baseUrl, readBody(response));
                         return StockReservationOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            // Connect/read timeout or any transport failure: the request may have been
-            // processed by Stock or not — uncertain, needs reconciliation (NOT insufficient).
             log.warn("Stock reserve order={} -> UNCERTAIN: {} calling POST {}/stock/reserve: {}",
                     orderId, ex.getClass().getSimpleName(), baseUrl, ex.getMessage(), ex);
             return StockReservationOutcome.UNCERTAIN;
@@ -117,17 +91,9 @@ public class StockRestClient implements StockClient {
 
     @Override
     public StockOperationOutcome createShipment(int orderId) {
-        // 409 = the order already has its shipment (e.g. a retry after a lost response): done.
         return orderScopedOperation("/shipments", orderId, "shipment", true);
     }
 
-    /**
-     * Shared body for {@code POST /stock/commit} and {@code POST /stock/release}: both take an
-     * {@code {order_id}} body and are idempotent. Classifies the response into a
-     * {@link StockOperationOutcome} (2xx → DONE, 404 → NOT_FOUND, anything else/transport →
-     * UNCERTAIN) so the Saga never assumes a timeout meant the operation failed.
-     * Also used for {@code POST /shipments}, where {@code conflictIsDone} maps 409 to DONE.
-     */
     private StockOperationOutcome orderScopedOperation(String uri, int orderId, String action,
                                                        boolean conflictIsDone) {
         String token;
@@ -173,11 +139,6 @@ public class StockRestClient implements StockClient {
         }
     }
 
-    /**
-     * Reads a (failed) response body for diagnostics: sanitized to a single line and capped at
-     * {@link #MAX_BODY_LOG_CHARS}. The Stock contract's error bodies are the {@code Error} schema
-     * ({@code code}/{@code message}/{@code request_id}) and carry no secrets. Never throws.
-     */
     private static String readBody(org.springframework.http.client.ClientHttpResponse response) {
         try {
             byte[] bytes = response.getBody().readAllBytes();

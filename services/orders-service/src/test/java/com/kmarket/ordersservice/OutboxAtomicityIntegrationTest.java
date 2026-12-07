@@ -25,21 +25,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
-/**
- * Proves the outbox event is persisted <em>atomically</em> with the order: if staging
- * the event fails, the whole {@code createOrder} transaction rolls back and neither the
- * order, its lines, the idempotency key, nor any outbox row survive.
- *
- * <p>Runs against a real (Testcontainers) PostgreSQL. The outbox repository is spied so
- * its {@code save} throws after the order/items have already been written in the same
- * transaction — the only way the rollback can leave a clean database is if all four
- * writes share one transaction.</p>
- */
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, TestCatalogConfiguration.class})
 @TestPropertySource(properties = "orders.outbox.relay.enabled=false")
 class OutboxAtomicityIntegrationTest {
-
     @Autowired
     private OrderService orderService;
     @Autowired
@@ -56,7 +45,6 @@ class OutboxAtomicityIntegrationTest {
 
     private Integer customerId;
 
-    /** Unique, explicitly-assigned customer ids (identity model: customers.id == auth user id). */
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_CUSTOMER_ID =
             new java.util.concurrent.atomic.AtomicInteger(3_000);
 
@@ -69,7 +57,6 @@ class OutboxAtomicityIntegrationTest {
         customerRepository.deleteAll();
 
         Customer customer = new Customer();
-        // Identity model: customers.id == auth.users.id (JWT sub); assigned explicitly, not DB-generated.
         customer.setId(NEXT_CUSTOMER_ID.getAndIncrement());
         customer.setName("Bob");
         customer.setEmail("bob+" + UUID.randomUUID() + "@market.test");
@@ -78,7 +65,6 @@ class OutboxAtomicityIntegrationTest {
 
     @Test
     void createOrder_whenOutboxStagingFails_rollsBackEverything() {
-        // Force the outbox INSERT to fail — it happens after the order + items are written.
         doThrow(new RuntimeException("boom: simulated outbox failure"))
                 .when(outboxEventRepository).save(any(OutboxEvent.class));
 
@@ -89,8 +75,6 @@ class OutboxAtomicityIntegrationTest {
         assertThatThrownBy(() -> orderService.createOrder(key, request))
                 .isInstanceOf(RuntimeException.class);
 
-        // The order, its lines and the idempotency key rolled back together with the
-        // failed outbox insert: a single atomic transaction, nothing half-written.
         assertThat(orderRepository.count()).isZero();
         assertThat(orderItemRepository.count()).isZero();
         assertThat(idempotencyKeyRepository.count()).isZero();

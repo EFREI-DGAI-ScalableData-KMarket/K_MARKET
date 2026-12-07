@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResilientProductCatalogTest {
-
     private CircuitBreaker newBreaker() {
         return CircuitBreaker.of(
                 "catalog-test",
@@ -52,18 +51,13 @@ class ResilientProductCatalogTest {
 
     @Test
     void retriesTemporaryFailuresThenSucceeds() {
-
         AtomicInteger attempts = new AtomicInteger();
 
-        // Fake Catalog:
-        // First two requests fail, third succeeds.
         ProductCatalog delegate =
                 new ProductCatalog() {
-
                     @Override
                     public Map<Integer, CatalogProduct> fetchByIds(
                             Collection<Integer> ids) {
-
                         int attempt = attempts.incrementAndGet();
 
                         if (attempt <= 2) {
@@ -87,16 +81,13 @@ class ResilientProductCatalogTest {
 
         assertTrue(result.isEmpty());
 
-        // Two failed requests + one successful retry.
         assertEquals(3, attempts.get());
     }
 
     @Test
     void stopsRetryingAfterMaximumAttempts() {
-
         AtomicInteger attempts = new AtomicInteger();
 
-        // Fake Catalog: always fails.
         ProductCatalog delegate = ids -> {
             attempts.incrementAndGet();
             throw new RuntimeException("Catalog unavailable");
@@ -114,13 +105,11 @@ class ResilientProductCatalogTest {
                 () -> client.fetchByIds(List.of(7))
         );
 
-        // Stops after 3 total attempts.
         assertEquals(3, attempts.get());
     }
 
     @Test
     void breakerOpenPreventsCatalogRequest() {
-
         AtomicInteger attempts = new AtomicInteger();
 
         ProductCatalog delegate = ids -> {
@@ -130,7 +119,6 @@ class ResilientProductCatalogTest {
 
         CircuitBreaker breaker = newBreaker();
 
-        // Force OPEN to test fail-fast behavior.
         breaker.transitionToOpenState();
 
         var client = new ResilientProductCatalog(
@@ -145,7 +133,6 @@ class ResilientProductCatalogTest {
                 () -> client.fetchByIds(List.of(7))
         );
 
-        // No request reached the fake Catalog.
         assertEquals(0, attempts.get());
     }
 }

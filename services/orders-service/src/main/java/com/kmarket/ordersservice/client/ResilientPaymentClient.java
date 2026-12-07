@@ -8,21 +8,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 import java.util.function.Supplier;
 
-/**
- * Resilience4j decorator for Payment Saga calls.
- *
- * Uses:
- * - Bulkhead: limits concurrent calls.
- * - Circuit Breaker: stops calls when Payment Service is failing.
- *
- * No automatic retry:
- * Payment mutations must not be blindly retried after a timeout.
- *
- * The underlying PaymentClient handles uncertain outcomes and
- * idempotency-based recovery.
- */
+// Pas de retry : un paiement ne se rejoue pas à l'aveugle après un timeout.
 public class ResilientPaymentClient implements PaymentClient {
-
     private final PaymentClient delegate;
     private final CircuitBreaker circuitBreaker;
     private final Bulkhead bulkhead;
@@ -31,7 +18,6 @@ public class ResilientPaymentClient implements PaymentClient {
             PaymentClient delegate,
             CircuitBreaker circuitBreaker,
             Bulkhead bulkhead) {
-
         this.delegate = delegate;
         this.circuitBreaker = circuitBreaker;
         this.bulkhead = bulkhead;
@@ -42,7 +28,6 @@ public class ResilientPaymentClient implements PaymentClient {
             int orderId,
             long amountCents,
             String idempotencyKey) {
-
         return guard(
                 () -> delegate.capture(orderId, amountCents, idempotencyKey),
                 PaymentOutcome.UNCERTAIN
@@ -66,7 +51,6 @@ public class ResilientPaymentClient implements PaymentClient {
     }
 
     private <T> T guard(Supplier<T> call, T whenUnavailable) {
-
         try {
             Supplier<T> decorated =
                     Bulkhead.decorateSupplier(bulkhead, call);
@@ -77,10 +61,8 @@ public class ResilientPaymentClient implements PaymentClient {
             );
 
             return decorated.get();
-
         } catch (CallNotPermittedException |
                  BulkheadFullException ex) {
-
             return whenUnavailable;
         }
     }

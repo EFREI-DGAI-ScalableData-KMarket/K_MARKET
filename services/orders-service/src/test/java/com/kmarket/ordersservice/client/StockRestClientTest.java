@@ -16,12 +16,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
-/**
- * Unit tests for {@link StockRestClient}: mapping of the {@code POST /stock/reserve}
- * response to a {@link StockReservationOutcome}, and that the service token is attached.
- */
 class StockRestClientTest {
-
     private static final String BASE_URL = "http://stock-service:8002/v1";
 
     private StockRestClient newClient(MockRestServiceServer[] holder) {
@@ -89,8 +84,6 @@ class StockRestClientTest {
 
     @Test
     void reserve_serverError500_isUncertain_notInsufficient() {
-        // Regression: the real-world bug was Stock returning HTTP 500 (inventory.outbox missing).
-        // A technical error must be UNCERTAIN (order stays pending), never INSUFFICIENT (rejected).
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         StockRestClient client = newClient(holder);
 
@@ -118,7 +111,6 @@ class StockRestClientTest {
 
     @Test
     void reserve_unauthorized401_isUncertain() {
-        // An expired/invalid service token is a technical problem, not insufficient stock.
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         StockRestClient client = newClient(holder);
 
@@ -147,8 +139,6 @@ class StockRestClientTest {
 
     @Test
     void reserve_badRequest400_isUncertain() {
-        // A 400 means our request was malformed — a bug to fix, but stock was NOT reserved and
-        // this is NOT "insufficient". Keep it UNCERTAIN so the order is not wrongly rejected.
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         StockRestClient client = newClient(holder);
 
@@ -163,14 +153,12 @@ class StockRestClientTest {
 
     @Test
     void reserve_tokenAcquisitionFails_isUncertain_withoutCallingStock() {
-        // auth-service down / API key rejected: no reserve is sent, outcome is UNCERTAIN.
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         StockRestClient client = new StockRestClient(builder, BASE_URL, new ThrowingTokenProvider());
 
         assertThat(client.reserve(7, List.of(line(101, 1))))
                 .isEqualTo(StockReservationOutcome.UNCERTAIN);
-        // No HTTP expectation was registered: proves Stock was never called.
         server.verify();
     }
 
@@ -217,7 +205,6 @@ class StockRestClientTest {
 
     @Test
     void commit_conflict_staysUncertain() {
-        // Only POST /shipments treats 409 as done: a 409 on commit (after a release) is ambiguous.
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         StockRestClient client = newClient(holder);
 
@@ -235,7 +222,6 @@ class StockRestClientTest {
         return item;
     }
 
-    /** Minimal {@link ServiceTokenProvider} returning a fixed token (no HTTP). */
     private static final class FixedTokenProvider extends ServiceTokenProvider {
         private final String token;
 
@@ -250,7 +236,6 @@ class StockRestClientTest {
         }
     }
 
-    /** A {@link ServiceTokenProvider} that fails to mint a token (auth down / key rejected). */
     private static final class ThrowingTokenProvider extends ServiceTokenProvider {
         ThrowingTokenProvider() {
             super(RestClient.builder(), "http://unused", "unused");

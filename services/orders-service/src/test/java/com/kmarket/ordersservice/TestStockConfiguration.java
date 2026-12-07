@@ -9,23 +9,14 @@ import org.springframework.context.annotation.Bean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * Test double for the {@link StockClient} so {@code @SpringBootTest} order-creation tests
- * can exercise the Saga without a live Stock service. The reserve/commit/release outcomes
- * are settable per test; they default to the happy path ({@code RESERVED} / {@code DONE}).
- * Commit and release calls are also counted so tests can assert compensation happened.
- */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestStockConfiguration {
-
     @Bean
     ControllableStockClient stockClient() {
         return new ControllableStockClient();
     }
 
-    /** A {@link StockClient} whose returned outcomes can be set from a test. */
     public static class ControllableStockClient implements StockClient {
-
         public final AtomicReference<StockReservationOutcome> outcome =
                 new AtomicReference<>(StockReservationOutcome.RESERVED);
         public final AtomicReference<StockOperationOutcome> commitOutcome =

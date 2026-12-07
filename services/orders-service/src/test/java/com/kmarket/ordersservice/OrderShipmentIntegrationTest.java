@@ -28,17 +28,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Order tracking: {@code preparing} creates the shipment in the Stock service, then the order
- * follows its shipment ({@code shipped}, {@code delivered}) from the shipment events. Real
- * (Testcontainers) PostgreSQL; the Kafka listener is off so the events are applied directly.
- */
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, TestCatalogConfiguration.class,
         TestStockConfiguration.class, TestPaymentConfiguration.class})
 @TestPropertySource(properties = {"orders.outbox.relay.enabled=false", "orders.shipment-listener.enabled=false"})
 class OrderShipmentIntegrationTest {
-
     private static final AtomicInteger NEXT_CUSTOMER_ID = new AtomicInteger(3_000);
 
     @Autowired
@@ -83,14 +77,13 @@ class OrderShipmentIntegrationTest {
         orderId = orderService.createOrder(UUID.randomUUID().toString(),
                 new OrderCreateRequest(customerId, List.of(new OrderCreateRequest.Item(101, 1)))).id();
         assertThat(status()).isEqualTo("paid");
-        outboxEventRepository.deleteAll();          // only the events of the test itself are counted
+        outboxEventRepository.deleteAll();
     }
 
     private String status() {
         return orderRepository.findById(orderId).orElseThrow().getStatus();
     }
 
-    /** Outbox events moving the order to {@code target} (jsonb may add a space after the colon). */
     private long eventsTo(String target) {
         java.util.regex.Pattern toTarget = java.util.regex.Pattern.compile("\"status\":\\s*\"" + target + "\"");
         return outboxEventRepository.findAll().stream()
@@ -107,7 +100,6 @@ class OrderShipmentIntegrationTest {
         assertThat(stockClient.shipmentCalls.get()).isEqualTo(1);
         assertThat(eventsTo("preparing")).isEqualTo(1);
 
-        // Second click: nothing to do, no second shipment call, no duplicate event.
         assertThat(orderService.updateStatus(orderId, "preparing").status()).isEqualTo("preparing");
         assertThat(stockClient.shipmentCalls.get()).isEqualTo(1);
         assertThat(eventsTo("preparing")).isEqualTo(1);
@@ -131,7 +123,7 @@ class OrderShipmentIntegrationTest {
                 .satisfies(ex -> assertThat(statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
         assertThat(status()).isEqualTo("paid");
 
-        stockClient.shipmentOutcome.set(StockOperationOutcome.DONE);   // Stock is back (409 = DONE too)
+        stockClient.shipmentOutcome.set(StockOperationOutcome.DONE);
         assertThat(orderService.updateStatus(orderId, "preparing").status()).isEqualTo("preparing");
     }
 
@@ -152,11 +144,11 @@ class OrderShipmentIntegrationTest {
 
         assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.SHIPPED)).isTrue();
         assertThat(status()).isEqualTo("shipped");
-        assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.SHIPPED)).isFalse();   // replay
+        assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.SHIPPED)).isFalse();
 
         assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.DELIVERED)).isTrue();
         assertThat(status()).isEqualTo("delivered");
-        assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.SHIPPED)).isFalse();   // late replay
+        assertThat(orderService.applyShipmentStatus(orderId, OrderStatus.SHIPPED)).isFalse();
 
         assertThat(eventsTo("shipped")).isEqualTo(1);
         assertThat(eventsTo("delivered")).isEqualTo(1);

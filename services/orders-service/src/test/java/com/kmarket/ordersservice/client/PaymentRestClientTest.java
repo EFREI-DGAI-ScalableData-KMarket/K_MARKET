@@ -18,14 +18,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-/**
- * Unit tests for {@link PaymentRestClient}: mapping of the {@code POST /payments} and
- * {@code GET /payments/{order_id}} responses to a {@link PaymentOutcome}, that the service
- * token and the stable {@code Idempotency-Key} are attached, and that the request body
- * matches the Payment contract ({@code order_id}, {@code amount_cents}, {@code currency}).
- */
 class PaymentRestClientTest {
-
     private static final String BASE_URL = "http://payment-service:8003/v1";
     private static final int ORDER_ID = 7;
     private static final String KEY = PaymentClient.paymentKey(ORDER_ID);
@@ -74,7 +67,6 @@ class PaymentRestClientTest {
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         PaymentRestClient client = newClient(holder);
 
-        // 409 on POST (key already used) -> the client reads GET /payments/{id} to recover.
         holder[0].expect(once(), requestTo(BASE_URL + "/payments"))
                 .andExpect(method(POST))
                 .andRespond(withStatus(HttpStatus.CONFLICT));
@@ -146,7 +138,6 @@ class PaymentRestClientTest {
         holder[0].expect(requestTo(BASE_URL + "/payments/" + ORDER_ID))
                 .andRespond(withResourceNotFound());
 
-        // Aucun paiement enregistré : distinct d'une issue inconnue (la réconciliation peut conclure).
         assertThat(client.lookup(ORDER_ID)).isEqualTo(PaymentOutcome.NOT_FOUND);
     }
 
@@ -189,7 +180,6 @@ class PaymentRestClientTest {
         assertThat(client.refund(ORDER_ID)).isFalse();
     }
 
-    /** Minimal {@link ServiceTokenProvider} returning a fixed token (no HTTP). */
     private static final class FixedTokenProvider extends ServiceTokenProvider {
         private final String token;
 

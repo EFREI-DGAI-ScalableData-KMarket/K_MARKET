@@ -22,15 +22,9 @@ import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * End-to-end test of the transactional-outbox relay against a real Kafka
- * (Testcontainers): a staged {@code orders.outbox} row is published to the
- * {@code orders.events} topic and marked as published.
- */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class OutboxRelayIntegrationTest {
-
     private static final String TOPIC = "orders.events";
 
     @Autowired
@@ -72,8 +66,6 @@ class OutboxRelayIntegrationTest {
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
 
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
-            // Assign + seek-to-beginning (instead of subscribe) so we deterministically read
-            // the record regardless of consumer-group rebalance timing.
             List<TopicPartition> partitions = consumer.partitionsFor(TOPIC).stream()
                     .map(info -> new TopicPartition(info.topic(), info.partition()))
                     .toList();

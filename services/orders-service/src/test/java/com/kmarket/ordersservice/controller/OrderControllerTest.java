@@ -37,18 +37,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Web-layer tests for {@link OrderController#listOrders}.
- *
- * <p>Uses the {@code @WebMvcTest} slice so only the MVC stack is loaded; the real
- * {@link SecurityConfig} is imported so the Bearer-JWT rules of the contract are
- * exercised, while the {@link OrderService} collaborator is mocked.</p>
- */
 @WebMvcTest(OrderController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class, OrderOwnership.class})
 @TestPropertySource(properties = "app.jwt.secret=kmarket-local-development-jwt-secret-32chars")
 class OrderControllerTest {
-
     @Autowired
     private MockMvc mockMvc;
 
@@ -71,7 +63,6 @@ class OrderControllerTest {
         OrderResponse order = new OrderResponse(1, 42, "paid", 4990,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"),
                 OffsetDateTime.parse("2024-01-01T10:05:00Z"));
-        // No customer_id requested by a back-office role -> all orders (no customer filter).
         when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(order), 1));
 
@@ -92,7 +83,6 @@ class OrderControllerTest {
         when(orderService.listOrders(eq("paid"), eq(7), eq(200), eq(10)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
-        // limit=500 must be clamped to the contract maximum of 200
         mockMvc.perform(get("/orders")
                         .param("status", "paid")
                         .param("customer_id", "7")
@@ -117,7 +107,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "catalog_manager")
     void listOrders_catalogManager_isForbidden() throws Exception {
-        // Rights matrix: catalog_manager has no access to orders.
         mockMvc.perform(get("/orders"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
@@ -128,7 +117,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "7", roles = "service_account")
     void listOrders_privileged_withoutFilter_listsAllOrders() throws Exception {
-        // A privileged caller without customer_id lists every customer's orders.
         when(orderService.listOrders(isNull(), isNull(), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
@@ -141,7 +129,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "7", roles = "service_account")
     void listOrders_privileged_withExplicitFilter_listsThatCustomer() throws Exception {
-        // A privileged caller may still scope to any customer by passing customer_id explicitly.
         when(orderService.listOrders(isNull(), eq(999), eq(50), eq(0)))
                 .thenReturn(new OrderListResponse(List.of(), 0));
 
@@ -150,9 +137,6 @@ class OrderControllerTest {
 
         verify(orderService).listOrders(null, 999, 50, 0);
     }
-
-    // GET /orders role matrix: admin, analyst, logistics, service_account list all orders;
-    // customer lists only their own (another customer's id -> 404); catalog_manager -> 403.
 
     @Test
     @WithMockUser(username = "42", roles = "customer")
@@ -169,7 +153,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "customer")
     void listOrders_customerRole_otherCustomer_returnsNotFound() throws Exception {
-        // A customer cannot list another customer's orders, nor learn that they exist.
         mockMvc.perform(get("/orders").param("customer_id", "7"))
                 .andExpect(status().isNotFound());
 
@@ -199,10 +182,6 @@ class OrderControllerTest {
 
         verify(orderService).listOrders(null, null, 50, 0);
     }
-
-    // ---------------------------------------------------------------------
-    // POST /orders
-    // ---------------------------------------------------------------------
 
     private static final String BODY = """
             {"customer_id":42,"items":[{"product_id":101,"quantity":2}]}""";
@@ -284,7 +263,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "customer")
     void createOrder_forAnotherCustomer_returnsForbidden() throws Exception {
-        // Authorized role (customer) but subject 42 ordering for customer 99 → ownership violation.
         mockMvc.perform(post("/orders")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -300,7 +278,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "7", roles = "service_account")
     void createOrder_privilegedRole_mayOrderForAnotherCustomer() throws Exception {
-        // service_account (Saga / tooling) is subject 7 but may order for customer 99.
         String key = UUID.randomUUID().toString();
         OrderResponse created = new OrderResponse(1, 99, "paid", 990,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"),
@@ -349,10 +326,6 @@ class OrderControllerTest {
         verifyNoInteractions(orderService);
     }
 
-    // ---------------------------------------------------------------------
-    // POST /orders — RBAC: only customer / admin / service_account may create
-    // ---------------------------------------------------------------------
-
     @Test
     @WithMockUser(username = "1", roles = "admin")
     void createOrder_adminRole_isAllowed() throws Exception {
@@ -382,7 +355,6 @@ class OrderControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        // RBAC is enforced before the controller: no order creation / Saga is triggered.
         verifyNoInteractions(orderService);
     }
 
@@ -411,10 +383,6 @@ class OrderControllerTest {
 
         verifyNoInteractions(orderService);
     }
-
-    // ---------------------------------------------------------------------
-    // GET /orders/{order_id}
-    // ---------------------------------------------------------------------
 
     @Test
     @WithAnonymousUser
@@ -462,7 +430,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "catalog_manager")
     void getOrder_ownOrder_isAllowed() throws Exception {
-        // Non-privileged caller reading their OWN order (customer_id 42 == sub 42).
         OrderDetailResponse detail = new OrderDetailResponse(
                 7, 42, "paid", 1980,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"),
@@ -479,8 +446,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "catalog_manager")
     void getOrder_otherCustomersOrder_returnsNotFound() throws Exception {
-        // Non-privileged caller (sub 42) reading an order owned by customer 99 -> 404
-        // (not 403): the order's existence must not be disclosed to a non-owner.
         OrderDetailResponse detail = new OrderDetailResponse(
                 7, 99, "paid", 1980,
                 OffsetDateTime.parse("2024-01-01T10:00:00Z"),
@@ -493,10 +458,6 @@ class OrderControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
-
-    // ---------------------------------------------------------------------
-    // PATCH /orders/{order_id}/status
-    // ---------------------------------------------------------------------
 
     @Test
     @WithAnonymousUser
@@ -560,7 +521,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "42", roles = "analyst")
     void updateStatus_withoutLogisticsRole_returnsForbidden() throws Exception {
-        // analyst is read-only back-office; it cannot change an order's status (role rule).
         mockMvc.perform(patch("/orders/7/status")
                         .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -588,10 +548,6 @@ class OrderControllerTest {
         verify(orderService).updateStatus(7, "preparing");
     }
 
-    // ---------------------------------------------------------------------
-    // GET /orders/products/{product_id}/ordered (internal, before deleteProduct)
-    // ---------------------------------------------------------------------
-
     @Test
     @WithMockUser(username = "9", roles = "service_account")
     void productOrdered_serviceAccount_returnsFlag() throws Exception {
@@ -617,7 +573,6 @@ class OrderControllerTest {
     @Test
     @WithMockUser(username = "2", roles = "catalog_manager")
     void productOrdered_catalogManager_isForbidden() throws Exception {
-        // catalog_manager goes through catalog-service (deleteProduct), never calls orders directly.
         mockMvc.perform(get("/orders/products/12/ordered"))
                 .andExpect(status().isForbidden());
 

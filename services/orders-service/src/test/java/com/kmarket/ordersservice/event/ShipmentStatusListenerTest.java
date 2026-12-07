@@ -10,9 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-/** Decoding of {@code inventory.shipment-status-changed} events (format: contracts/kafka-events-inventory.md). */
 class ShipmentStatusListenerTest {
-
     private final OrderService orderService = mock(OrderService.class);
     private final ShipmentStatusListener listener = new ShipmentStatusListener(orderService);
 
@@ -35,7 +33,7 @@ class ShipmentStatusListenerTest {
         listener.onMessage(event("preparing"));
         listener.onMessage(event("lost"));
         listener.onMessage("{\"event_type\":\"stock_changed\",\"order_id\":1234,\"status\":\"shipped\"}");
-        listener.onMessage("{\"event_type\":\"shipment_status_changed\",\"status\":\"shipped\"}");   // no order_id
+        listener.onMessage("{\"event_type\":\"shipment_status_changed\",\"status\":\"shipped\"}");
         listener.onMessage("not json");
         verify(orderService, never()).applyShipmentStatus(anyInt(), any());
     }

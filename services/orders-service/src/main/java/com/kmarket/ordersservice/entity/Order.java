@@ -14,26 +14,13 @@ import org.hibernate.generator.EventType;
 
 import java.time.OffsetDateTime;
 
-/**
- * A customer order from {@code orders.orders}.
- *
- * <p>The table is range-partitioned by month on {@code created_at} and its database
- * primary key is the composite {@code (id, created_at)} (a partitioned table's PK must
- * include the partition key). Both key columns are DB-generated — {@code id} by the
- * {@code SERIAL} sequence and {@code created_at} by {@code DEFAULT now()}. JPA/Hibernate
- * cannot model that composite as an {@code @IdClass} while auto-generating both members
- * (identity generation requires a single-column id), so the entity uses the globally
- * unique {@code SERIAL} {@code id} as its {@code @Id}; {@code created_at} / {@code
- * updated_at} are read back after insert. The real composite key is represented by the
- * value type {@link OrderId} (e.g. for the composite FK from {@code order_items}).</p>
- */
 @Entity
 @Table(name = "orders", schema = "orders")
 @Getter
 @Setter
 @NoArgsConstructor
 public class Order {
-
+    // La clé en base est (id, created_at), imposée par le partitionnement ; id seul suffit à JPA car il est unique.
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -51,7 +38,6 @@ public class Order {
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    /** The composite database identifier {@code (id, created_at)} for this order. */
     public OrderId getOrderId() {
         return new OrderId(id, createdAt);
     }

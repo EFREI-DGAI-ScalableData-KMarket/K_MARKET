@@ -11,24 +11,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-/**
- * Follows the shipments of stock-service ({@code inventory.shipment-status-changed}) and moves
- * each order along with its shipment: {@code shipped}, then {@code delivered}. This is what the
- * customer sees in « Mes commandes ».
- *
- * <p>Events are keyed by {@code warehouse_id}, so all the events of one shipment land on the same
- * partition, in order. Delivery is at least once and the seed republishes the current status of
- * its shipments: {@link OrderService#applyShipmentStatus} is idempotent, so a replay changes
- * nothing. A malformed event is logged and skipped; a database error is retried by the
- * container's error handler ({@code KafkaConsumerConfig}).</p>
- *
- * <p>Disabled with {@code orders.shipment-listener.enabled=false}.</p>
- */
 @Component
 @ConditionalOnProperty(name = "orders.shipment-listener.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class ShipmentStatusListener {
-
     public static final String TOPIC = "inventory.shipment-status-changed";
 
     private static final Logger log = LoggerFactory.getLogger(ShipmentStatusListener.class);
@@ -48,7 +34,6 @@ public class ShipmentStatusListener {
         handle(event);
     }
 
-    /** Applies one decoded event (package-private for unit tests). */
     void handle(JsonNode event) {
         if (!"shipment_status_changed".equals(event.path("event_type").asText())) {
             return;
@@ -58,7 +43,7 @@ public class ShipmentStatusListener {
         OrderStatus target = switch (status) {
             case "shipped" -> OrderStatus.SHIPPED;
             case "delivered" -> OrderStatus.DELIVERED;
-            default -> null;                 // preparing: the order is already 'preparing' (PATCH /orders)
+            default -> null;
         };
         if (orderId <= 0 || target == null) {
             if (!"preparing".equals(status)) {
