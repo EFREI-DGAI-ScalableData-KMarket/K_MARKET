@@ -53,7 +53,7 @@ public class ServiceTokenProvider {
                     .retrieve()
                     .body(Map.class);
         } catch (RestClientException ex) {
-            log.warn("Failed to obtain a service token from auth-service", ex);
+            log.warn("Impossible d'obtenir un jeton de service auprès d'auth-service", ex);
             throw ApiException.upstream("auth-service unreachable or API key rejected");
         }
         if (body == null || !(body.get("access_token") instanceof String accessToken) || accessToken.isBlank()) {

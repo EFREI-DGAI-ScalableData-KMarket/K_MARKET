@@ -170,7 +170,7 @@ public class OrderService {
         }
         Order order = orderRepository.findById(orderId).orElse(null);
         if (order == null) {
-            log.warn("Shipment event for unknown order {} ignored", orderId);
+            log.warn("Événement d'expédition ignoré : commande {} inconnue", orderId);
             return false;
         }
         OrderStatus current = OrderStatus.fromValue(order.getStatus());
@@ -181,7 +181,7 @@ public class OrderService {
                 ? List.of(OrderStatus.SHIPPED, OrderStatus.DELIVERED)
                 : List.of(target);
         if (!current.canTransitionTo(steps.get(0))) {
-            log.warn("Shipment of order {} is '{}' but the order is '{}': not applied",
+            log.warn("Expédition de la commande {} à '{}' mais commande à '{}' : non appliqué",
                     orderId, target.value(), current.value());
             return false;
         }

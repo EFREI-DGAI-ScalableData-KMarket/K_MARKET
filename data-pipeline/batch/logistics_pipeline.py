@@ -198,7 +198,7 @@ def read_raw_kafka(spark):
     try:
         return spark.read.json(f"{ROOT}/raw/kafka")
     except Exception as e:
-        log.warning("raw/kafka unreadable or empty (is make raw-ingest running?): %s", e)
+        log.warning("raw/kafka illisible ou vide (make raw-ingest est-il lancé ?) : %s", e)
         return None
 
 
@@ -207,7 +207,7 @@ def read_raw_warehouses(spark):
     try:
         df = spark.read.option("basePath", path).json(f"{path}/snapshot_date=*/run_*.jsonl")
     except Exception as e:
-        log.warning("raw/inventory/warehouses unreadable or empty (stock-service export): %s", e)
+        log.warning("raw/inventory/warehouses illisible ou vide (export de stock-service) : %s", e)
         return None
     return (df.withColumn("_run_id", F.regexp_extract(F.input_file_name(), r"/run_([^/]+)\.jsonl$", 1))
               .withColumn("_snapshot_date",
@@ -240,11 +240,11 @@ def main():
     spark = create_spark()
     spark.sparkContext.setLogLevel("WARN")
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")[:-4] + "Z"
-    log.info("Starting logistics pipeline: run_id=%s", run_id)
+    log.info("Début du pipeline logistique : run_id=%s", run_id)
     try:
         raw_wh, raw_kafka = read_raw_warehouses(spark), read_raw_kafka(spark)
         if raw_wh is None or raw_kafka is None:
-            log.warning("Logistics pipeline skipped: raw data missing")
+            log.warning("Pipeline logistique ignoré : données raw absentes")
             return
         report = []
 
@@ -273,7 +273,7 @@ def main():
             "shipments_by_status": write_delta(shipments_by_status(read_delta(spark, "curated/inventory/shipments")),
                                                "consumption/shipments_by_status"),
         }
-        log.info("Logistics pipeline completed: run_id=%s %s", run_id, counts)
+        log.info("Pipeline logistique terminé : run_id=%s %s", run_id, counts)
     finally:
         spark.stop()
 

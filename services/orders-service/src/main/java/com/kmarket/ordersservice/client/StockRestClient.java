@@ -43,7 +43,7 @@ public class StockRestClient implements StockClient {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            log.warn("Stock reserve for order {} aborted: no service token", orderId, ex);
+            log.warn("Réservation de stock de la commande {} annulée : pas de jeton de service", orderId, ex);
             return StockReservationOutcome.UNCERTAIN;
         }
 
@@ -59,21 +59,21 @@ public class StockRestClient implements StockClient {
                         HttpStatus status = HttpStatus.resolve(code);
                         long ms = (System.nanoTime() - startNanos) / 1_000_000;
                         if (status == HttpStatus.CREATED) {
-                            log.debug("Stock reserve order={} -> RESERVED (HTTP 201, {} ms)", orderId, ms);
+                            log.debug("Réservation commande={} -> RESERVED (HTTP 201, {} ms)", orderId, ms);
                             return StockReservationOutcome.RESERVED;
                         }
                         if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
-                            log.info("Stock reserve order={} -> INSUFFICIENT (HTTP 422, {} ms): {}",
+                            log.info("Réservation commande={} -> INSUFFICIENT (HTTP 422, {} ms) : {}",
                                     orderId, ms, readBody(response));
                             return StockReservationOutcome.INSUFFICIENT;
                         }
                         // Erreur technique, pas un manque de stock : la commande reste pending pour la réconciliation.
-                        log.warn("Stock reserve order={} -> UNCERTAIN: unexpected HTTP {} ({} ms) POST {}/stock/reserve; body={}",
+                        log.warn("Réservation commande={} -> UNCERTAIN : HTTP {} inattendu ({} ms) POST {}/stock/reserve ; corps={}",
                                 orderId, code, ms, baseUrl, readBody(response));
                         return StockReservationOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            log.warn("Stock reserve order={} -> UNCERTAIN: {} calling POST {}/stock/reserve: {}",
+            log.warn("Réservation commande={} -> UNCERTAIN : {} sur POST {}/stock/reserve : {}",
                     orderId, ex.getClass().getSimpleName(), baseUrl, ex.getMessage(), ex);
             return StockReservationOutcome.UNCERTAIN;
         }
@@ -100,7 +100,7 @@ public class StockRestClient implements StockClient {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            log.warn("Stock {} for order {} aborted: no service token", action, orderId, ex);
+            log.warn("Stock {} de la commande {} annulé : pas de jeton de service", action, orderId, ex);
             return StockOperationOutcome.UNCERTAIN;
         }
 
@@ -117,23 +117,23 @@ public class StockRestClient implements StockClient {
                         HttpStatus status = HttpStatus.resolve(code);
                         long ms = (System.nanoTime() - startNanos) / 1_000_000;
                         if (status != null && status.is2xxSuccessful()) {
-                            log.debug("Stock {} order={} -> DONE (HTTP {}, {} ms)", action, orderId, code, ms);
+                            log.debug("Stock {} commande={} -> DONE (HTTP {}, {} ms)", action, orderId, code, ms);
                             return StockOperationOutcome.DONE;
                         }
                         if (conflictIsDone && status == HttpStatus.CONFLICT) {
-                            log.info("Stock {} order={} -> DONE (HTTP 409: already done, {} ms)", action, orderId, ms);
+                            log.info("Stock {} commande={} -> DONE (HTTP 409 : déjà fait, {} ms)", action, orderId, ms);
                             return StockOperationOutcome.DONE;
                         }
                         if (status == HttpStatus.NOT_FOUND) {
-                            log.info("Stock {} order={} -> NOT_FOUND (HTTP 404, {} ms)", action, orderId, ms);
+                            log.info("Stock {} commande={} -> NOT_FOUND (HTTP 404, {} ms)", action, orderId, ms);
                             return StockOperationOutcome.NOT_FOUND;
                         }
-                        log.warn("Stock {} order={} -> UNCERTAIN: unexpected HTTP {} ({} ms) POST {}{}; body={}",
+                        log.warn("Stock {} commande={} -> UNCERTAIN : HTTP {} inattendu ({} ms) POST {}{} ; corps={}",
                                 action, orderId, code, ms, baseUrl, uri, readBody(response));
                         return StockOperationOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            log.warn("Stock {} order={} -> UNCERTAIN: {} calling POST {}{}: {}",
+            log.warn("Stock {} commande={} -> UNCERTAIN : {} sur POST {}{} : {}",
                     action, orderId, ex.getClass().getSimpleName(), baseUrl, uri, ex.getMessage(), ex);
             return StockOperationOutcome.UNCERTAIN;
         }

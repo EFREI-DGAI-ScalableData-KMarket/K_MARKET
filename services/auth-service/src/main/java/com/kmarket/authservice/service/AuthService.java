@@ -59,13 +59,13 @@ public class AuthService {
         try {
             User savedUser = userRepository.save(user);
 
-            log.info("User created successfully: id={}, email={}",
+            log.info("Compte créé : id={}, email={}",
                     savedUser.getId(),
                     savedUser.getEmail());
 
             return savedUser;
         } catch (DataIntegrityViolationException e) {
-            log.error("Failed to create user: email={} - Data integrity violation",
+            log.error("Création du compte impossible : email={} (contrainte de données violée)",
                     user.getEmail(), e);
 
             throw ApiException.conflict("User already exists or violates database constraints");
@@ -105,7 +105,7 @@ public class AuthService {
         stored.setRevokedAt(now);
         refreshTokenRepository.save(stored);
 
-        log.info("Refresh token rotated: userId={}", user.getId());
+        log.info("Refresh token renouvelé : userId={}", user.getId());
         return issueTokens(user);
     }
 
@@ -117,7 +117,7 @@ public class AuthService {
         active.forEach(token -> token.setRevokedAt(now));
         refreshTokenRepository.saveAll(active);
 
-        log.info("Logout: revoked {} refresh token(s) for userId={}", active.size(), userId);
+        log.info("Déconnexion : {} refresh token(s) révoqué(s) pour userId={}", active.size(), userId);
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +133,7 @@ public class AuthService {
         String roleName = apiKey.getRole().getName();
         String accessToken = jwtService.generateServiceToken(apiKey.getName(), roleName);
 
-        log.info("Service token issued: apiKey={}, role={}", apiKey.getName(), roleName);
+        log.info("Jeton de service émis : apiKey={}, rôle={}", apiKey.getName(), roleName);
         return TokenPair.bearer(accessToken, null, jwtService.accessTokenTtlSeconds());
     }
 
@@ -177,7 +177,7 @@ public class AuthService {
         apiKey.setActive(true);
 
         ApiKey saved = apiKeyRepository.save(apiKey);
-        log.info("API key created: id={}, name={}, role={}", saved.getId(), saved.getName(), role.getName());
+        log.info("Clé d'API créée : id={}, nom={}, rôle={}", saved.getId(), saved.getName(), role.getName());
         return new ApiKeyCreation(saved, clearKey);
     }
 
@@ -187,7 +187,7 @@ public class AuthService {
                 .orElseThrow(() -> ApiException.notFound("API key not found: " + keyId));
         apiKey.setActive(false);
         apiKeyRepository.save(apiKey);
-        log.info("API key revoked: id={}, name={}", apiKey.getId(), apiKey.getName());
+        log.info("Clé d'API révoquée : id={}, nom={}", apiKey.getId(), apiKey.getName());
     }
 
     public record ApiKeyCreation(ApiKey apiKey, String clearKey) {

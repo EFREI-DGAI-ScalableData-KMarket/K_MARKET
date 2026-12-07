@@ -41,7 +41,7 @@ def export_products():
     snapshot_date = started_at.strftime("%Y-%m-%d")
     run_id = started_at.strftime("%Y%m%dT%H%M%S%f")[:-3] + "Z"
 
-    log.info("Starting Catalog Raw export: run_id=%s", run_id)
+    log.info("Début de l'export raw du catalogue : run_id=%s", run_id)
 
     mongo_client = get_mongo_client()
     db = mongo_client[MONGO_DB]
@@ -50,7 +50,7 @@ def export_products():
     minio_client = get_minio_client()
 
     if not minio_client.bucket_exists(MINIO_BUCKET):
-        log.error("Bucket %s does not exist", MINIO_BUCKET)
+        log.error("Le bucket %s n'existe pas", MINIO_BUCKET)
         return 0
 
     with tempfile.NamedTemporaryFile(
@@ -78,7 +78,7 @@ def export_products():
             tmp_file.write(json.dumps(record, default=str) + "\n")
             count += 1
 
-    log.info("Extracted %d products to temp file", count)
+    log.info("%d produits extraits dans le fichier temporaire", count)
 
     object_name = f"raw/catalog/products/snapshot_date={snapshot_date}/run_{run_id}.jsonl"
     
@@ -89,7 +89,7 @@ def export_products():
             tmp_path,
             content_type="application/x-ndjson"
         )
-        log.info("Uploaded to %s/%s", MINIO_BUCKET, object_name)
+        log.info("Envoyé dans %s/%s", MINIO_BUCKET, object_name)
 
         manifest = {
             "run_id": run_id,
@@ -112,7 +112,7 @@ def export_products():
             len(manifest_bytes),
             content_type="application/json"
         )
-        log.info("Manifest written: %s/%s", MINIO_BUCKET, manifest_path)
+        log.info("Manifeste écrit : %s/%s", MINIO_BUCKET, manifest_path)
 
     finally:
         os.unlink(tmp_path)
@@ -120,7 +120,7 @@ def export_products():
     mongo_client.close()
     
     log.info(
-        "Catalog Raw export completed: run_id=%s, products=%d",
+        "Export raw du catalogue terminé : run_id=%s, produits=%d",
         run_id,
         count
     )
@@ -131,8 +131,8 @@ def export_products():
 if __name__ == "__main__":
     try:
         count = export_products()
-        log.info("Export successful: %d products", count)
+        log.info("Export réussi : %d produits", count)
         sys.exit(0)
     except Exception as e:
-        log.exception("Export failed: %s", e)
+        log.exception("Échec de l'export : %s", e)
         sys.exit(1)

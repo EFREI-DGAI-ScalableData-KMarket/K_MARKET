@@ -54,8 +54,8 @@ def run_spark_job(job_name: str, script: str) -> bool:
     
     cmd = [SPARK_SUBMIT] + SPARK_CONF + [script_path]
     
-    log.info("Starting stage: %s", job_name)
-    log.info("Command: %s", " ".join(cmd))
+    log.info("Début de l'étape : %s", job_name)
+    log.info("Commande : %s", " ".join(cmd))
     
     try:
         result = subprocess.run(
@@ -66,11 +66,11 @@ def run_spark_job(job_name: str, script: str) -> bool:
         )
         
         if result.returncode == 0:
-            log.info("Stage %s completed successfully", job_name)
+            log.info("Étape %s terminée", job_name)
             return True
         else:
             log.error(
-                "Stage %s failed with exit code %d",
+                "Étape %s en échec (code de sortie %d)",
                 job_name, result.returncode
             )
             log.error("STDOUT: %s", result.stdout[-2000:] if result.stdout else "")
@@ -78,10 +78,10 @@ def run_spark_job(job_name: str, script: str) -> bool:
             return False
             
     except subprocess.TimeoutExpired:
-        log.error("Stage %s timed out after 1 hour", job_name)
+        log.error("Étape %s interrompue après 1 heure", job_name)
         return False
     except Exception as e:
-        log.exception("Stage %s failed with exception: %s", job_name, e)
+        log.exception("Étape %s en échec : %s", job_name, e)
         return False
 
 
@@ -90,7 +90,7 @@ def run_pipeline():
     run_id = started_at.strftime("%Y%m%dT%H%M%SZ")
     
     log.info("="*60)
-    log.info("Starting Data Lake Pipeline: run_id=%s", run_id)
+    log.info("Début du pipeline du data lake : run_id=%s", run_id)
     log.info("="*60)
     
     success_count = 0
@@ -98,7 +98,7 @@ def run_pipeline():
     for stage_name, script in PIPELINE_STAGES:
         if not run_spark_job(stage_name, script):
             log.error(
-                "Pipeline FAILED at stage: %s (run_id=%s)",
+                "Échec du pipeline à l'étape %s (run_id=%s)",
                 stage_name, run_id
             )
             return False
@@ -109,7 +109,7 @@ def run_pipeline():
     
     log.info("="*60)
     log.info(
-        "Pipeline completed successfully: run_id=%s, stages=%d, elapsed=%.1fs",
+        "Pipeline terminé : run_id=%s, étapes=%d, durée=%.1fs",
         run_id, success_count, elapsed
     )
     log.info("="*60)
@@ -121,20 +121,20 @@ def run_pipeline_job():
     try:
         run_pipeline()
     except Exception as e:
-        log.exception("Pipeline job failed: %s", e)
+        log.exception("Échec du pipeline : %s", e)
 
 
 def main():
     if not PIPELINE_ENABLED:
-        log.warning("Pipeline scheduler is DISABLED (PIPELINE_ENABLED != 'true')")
-        log.info("To enable, set PIPELINE_ENABLED=true")
-        log.info("Exiting.")
+        log.warning("Planificateur du pipeline désactivé (PIPELINE_ENABLED != 'true')")
+        log.info("Pour l'activer : PIPELINE_ENABLED=true")
+        log.info("Arrêt.")
         sys.exit(0)
     
     start_http_server(METRICS_PORT)
     log.info("Pipeline scheduler starting (métriques sur :%d/metrics)", METRICS_PORT)
-    log.info("Schedule: %s", PIPELINE_SCHEDULE)
-    log.info("Spark master: %s", SPARK_MASTER)
+    log.info("Planning : %s", PIPELINE_SCHEDULE)
+    log.info("Spark master : %s", SPARK_MASTER)
     
     try:
         parts = PIPELINE_SCHEDULE.split()
@@ -149,10 +149,10 @@ def main():
                 timezone="UTC"
             )
         else:
-            log.error("Invalid cron expression: %s", PIPELINE_SCHEDULE)
+            log.error("Expression cron invalide : %s", PIPELINE_SCHEDULE)
             sys.exit(1)
     except Exception as e:
-        log.error("Failed to parse schedule: %s", e)
+        log.error("Planning illisible : %s", e)
         sys.exit(1)
     
     scheduler = BlockingScheduler(timezone="UTC")
@@ -167,16 +167,16 @@ def main():
     )
     
     # Avant start(), le job n'a pas encore de next_run_time (APScheduler 3) : on le demande au déclencheur.
-    log.info("Scheduler started. Next run: %s", trigger.get_next_fire_time(None, datetime.now(timezone.utc)))
+    log.info("Planificateur démarré. Prochain passage : %s", trigger.get_next_fire_time(None, datetime.now(timezone.utc)))
     
     if os.getenv("PIPELINE_RUN_ON_START", "false").lower() == "true":
-        log.info("Running pipeline on startup (PIPELINE_RUN_ON_START=true)")
+        log.info("Lancement du pipeline au démarrage (PIPELINE_RUN_ON_START=true)")
         run_pipeline_job()
     
     try:
         scheduler.start()
     except KeyboardInterrupt:
-        log.info("Scheduler stopped")
+        log.info("Planificateur arrêté")
 
 
 if __name__ == "__main__":

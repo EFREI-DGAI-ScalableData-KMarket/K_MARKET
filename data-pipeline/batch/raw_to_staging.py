@@ -80,7 +80,7 @@ def read_raw_orders_data(spark, dataset):
             .json(f"{path}/snapshot_date=*/run_*.jsonl")
         )
     except Exception as e:
-        log.warning("No data found for orders/%s: %s", dataset, e)
+        log.warning("Aucune donnée pour orders/%s : %s", dataset, e)
         return None
 
     return df.withColumn(
@@ -102,7 +102,7 @@ def read_raw_catalog_data(spark, dataset):
             .json(f"{path}/snapshot_date=*/run_*.jsonl")
         )
     except Exception as e:
-        log.warning("No data found for catalog/%s: %s", dataset, e)
+        log.warning("Aucune donnée pour catalog/%s : %s", dataset, e)
         return None
 
     return df.withColumn(
@@ -247,7 +247,7 @@ def write_quality_report(spark, run_id, results):
     
     report_df = spark.createDataFrame(rows)
     report_df.write.mode("overwrite").json(report_path)
-    log.info("Quality report written to %s", report_path)
+    log.info("Rapport de qualité écrit dans %s", report_path)
 
 
 def main():
@@ -288,12 +288,12 @@ def main():
         products_run_id = max(products_runs) if products_runs else None
         run_id = orders_run_id or products_run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
-        log.info("Processing batches: orders_run=%s, products_run=%s", orders_run_id, products_run_id)
+        log.info("Lots traités : orders_run=%s, products_run=%s", orders_run_id, products_run_id)
 
         results = {}
 
         if orders_run_id:
-            log.info("Processing orders batch: run_id=%s", orders_run_id)
+            log.info("Lot des commandes : run_id=%s", orders_run_id)
             orders_filtered = orders_df.filter(F.col("_run_id") == orders_run_id)
             items_filtered = items_df.filter(F.col("_run_id") == orders_run_id)
 
@@ -309,13 +309,13 @@ def main():
                 results["customers"] = (valid, rejected, 0)
 
         if products_run_id and products_df is not None:
-            log.info("Processing products batch: run_id=%s", products_run_id)
+            log.info("Lot des produits : run_id=%s", products_run_id)
             products_filtered = products_df.filter(F.col("_run_id") == products_run_id)
             valid, rejected = process_dataset(spark, products_filtered, "products", "catalog", run_id, validate_products)
             results["products"] = (valid, rejected, 0)
 
         write_quality_report(spark, run_id, results)
-        log.info("Raw to Staging completed successfully")
+        log.info("Raw → staging terminé")
 
     finally:
         spark.stop()

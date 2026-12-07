@@ -30,9 +30,9 @@ def run_catalog_export():
         from app.batch.catalog_raw_export import export_products
         count = export_products()
         TASK_LAST_SUCCESS.labels("catalog_export").set_to_current_time()
-        log.info("Scheduled catalog export completed: %d products", count)
+        log.info("Export planifié du catalogue terminé : %d produits", count)
     except Exception as e:
-        log.exception("Scheduled catalog export failed: %s", e)
+        log.exception("Échec de l'export planifié du catalogue : %s", e)
 
 
 @asynccontextmanager
@@ -55,15 +55,15 @@ async def lifespan(app: FastAPI):
                 # Rattrapage au démarrage : une machine en veille à 2 h (Codespace) manquerait l'export de la nuit.
                 scheduler.add_job(run_catalog_export, id="catalog_export_startup", name="Catalog Raw Export (démarrage)")
                 scheduler.start()
-                log.info("Catalog export scheduler started: %s", cron_expr)
+                log.info("Planificateur d'export du catalogue démarré : %s", cron_expr)
         except Exception as e:
-            log.error("Failed to start export scheduler: %s", e)
+            log.error("Démarrage du planificateur d'export impossible : %s", e)
     
     yield
     
     if scheduler.running:
         scheduler.shutdown(wait=False)
-        log.info("Catalog export scheduler stopped")
+        log.info("Planificateur d'export du catalogue arrêté")
 
 
 app = FastAPI(title="Catalog Service", version="1.0.0", lifespan=lifespan)

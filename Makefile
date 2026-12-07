@@ -217,7 +217,7 @@ lake-run: .env  ## Run complete Data Lake pipeline (Raw → Staging → Curated 
 	$(MAKE) lake-curated-to-consumption || (echo "Curated → Consumption FAILED"; exit 1)
 	$(MAKE) lake-logistics || (echo "Logistics FAILED"; exit 1)
 	$(MAKE) lake-catalog || (echo "Data catalog FAILED"; exit 1)
-	@echo "Data Lake pipeline completed successfully!"
+	@echo "Pipeline du data lake terminé."
 
 lake-verify: .env  ## Verify Data Lake objects in MinIO
 	@echo "Verifying Data Lake structure..."

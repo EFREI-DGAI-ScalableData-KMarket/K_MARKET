@@ -31,7 +31,7 @@ public class PaymentRestClient implements PaymentClient {
             token = tokenProvider.getToken();
         // Sans jeton, rien n'a été débité ; UNCERTAIN pour que la commande soit réconciliée.
         } catch (RuntimeException ex) {
-            log.warn("Payment capture for order {} aborted: no service token", orderId, ex);
+            log.warn("Encaissement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
 
@@ -54,7 +54,7 @@ public class PaymentRestClient implements PaymentClient {
                         }
                         if (status == HttpStatus.CONFLICT) {
                             // Clé déjà utilisée (relance après une réponse perdue) : on relit le paiement au lieu de débiter à nouveau.
-                            log.info("Payment capture for order {} got 409 (already exists); recovering via lookup",
+                            log.info("Encaissement de la commande {} : 409 (déjà fait), relecture du paiement",
                                     orderId);
                             PaymentOutcome recovered = lookup(orderId);
                             return recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
@@ -62,13 +62,13 @@ public class PaymentRestClient implements PaymentClient {
                         if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
                             return PaymentOutcome.DECLINED;
                         }
-                        log.warn("Payment capture for order {} returned unexpected status {}",
+                        log.warn("Encaissement de la commande {} : statut inattendu {}",
                                 orderId, response.getStatusCode());
                         return PaymentOutcome.UNCERTAIN;
                     });
         // Timeout ou erreur réseau : le paiement a peut-être eu lieu, ce n'est pas un refus.
         } catch (Exception ex) {
-            log.warn("Payment capture for order {} failed (treated as UNCERTAIN)", orderId, ex);
+            log.warn("Échec de l'encaissement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
     }
@@ -79,7 +79,7 @@ public class PaymentRestClient implements PaymentClient {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            log.warn("Payment lookup for order {} aborted: no service token", orderId, ex);
+            log.warn("Lecture du paiement de la commande {} annulée : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
 
@@ -95,12 +95,12 @@ public class PaymentRestClient implements PaymentClient {
                         if (status == HttpStatus.NOT_FOUND) {
                             return PaymentOutcome.NOT_FOUND;
                         }
-                        log.warn("Payment lookup for order {} returned unexpected status {}",
+                        log.warn("Lecture du paiement de la commande {} : statut inattendu {}",
                                 orderId, response.getStatusCode());
                         return PaymentOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            log.warn("Payment lookup for order {} failed (treated as UNCERTAIN)", orderId, ex);
+            log.warn("Échec de la lecture du paiement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
     }
@@ -111,7 +111,7 @@ public class PaymentRestClient implements PaymentClient {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            log.warn("Payment refund for order {} aborted: no service token", orderId, ex);
+            log.warn("Remboursement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return false;
         }
 
@@ -126,16 +126,16 @@ public class PaymentRestClient implements PaymentClient {
                         }
                         // Déjà remboursé ou jamais payé : plus rien à compenser.
                         if (status == HttpStatus.CONFLICT || status == HttpStatus.NOT_FOUND) {
-                            log.info("Payment refund for order {} returned {} (treated as already compensated)",
+                            log.info("Remboursement de la commande {} : {} (déjà compensé)",
                                     orderId, response.getStatusCode());
                             return true;
                         }
-                        log.warn("Payment refund for order {} returned unexpected status {}",
+                        log.warn("Remboursement de la commande {} : statut inattendu {}",
                                 orderId, response.getStatusCode());
                         return false;
                     });
         } catch (Exception ex) {
-            log.warn("Payment refund for order {} failed (uncertain, needs reconciliation)", orderId, ex);
+            log.warn("Échec du remboursement de la commande {} (issue inconnue, à réconcilier)", orderId, ex);
             return false;
         }
     }
@@ -155,7 +155,7 @@ public class PaymentRestClient implements PaymentClient {
         if (STATUS_FAILED.equals(paymentStatus)) {
             return PaymentOutcome.DECLINED;
         }
-        log.warn("Payment lookup for order {} returned non-terminal status '{}'", orderId, paymentStatus);
+        log.warn("Paiement de la commande {} encore en cours : '{}'", orderId, paymentStatus);
         return PaymentOutcome.UNCERTAIN;
     }
 }

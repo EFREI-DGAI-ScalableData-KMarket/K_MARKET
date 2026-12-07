@@ -28,7 +28,7 @@ public class ShipmentStatusListener {
         try {
             event = MAPPER.readTree(payload);
         } catch (Exception ex) {
-            log.warn("Unreadable shipment event skipped: {}", ex.getMessage());
+            log.warn("Événement d'expédition illisible ignoré : {}", ex.getMessage());
             return;
         }
         handle(event);
@@ -47,13 +47,13 @@ public class ShipmentStatusListener {
         };
         if (orderId <= 0 || target == null) {
             if (!"preparing".equals(status)) {
-                log.warn("Shipment event skipped (order_id={}, status={}, event_id={})",
+                log.warn("Événement d'expédition ignoré (order_id={}, statut={}, event_id={})",
                         orderId, status, event.path("event_id").asText());
             }
             return;
         }
         if (orderService.applyShipmentStatus(orderId, target)) {
-            log.info("Order {} is now '{}' (shipment {}, event {})", orderId, target.value(),
+            log.info("Commande {} désormais '{}' (expédition {}, événement {})", orderId, target.value(),
                     event.path("shipment_id").asText(), event.path("event_id").asText());
         }
     }

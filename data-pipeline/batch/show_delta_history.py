@@ -41,15 +41,15 @@ def create_spark():
 
 def show_table_history(spark, table_path: str, table_name: str):
     print(f"\n{'='*60}")
-    print(f"Delta Lake History: {table_name}")
-    print(f"Path: {table_path}")
+    print(f"Historique Delta : {table_name}")
+    print(f"Chemin : {table_path}")
     print(f"{'='*60}")
     
     try:
         dt = DeltaTable.forPath(spark, table_path)
         
         history = dt.history()
-        print("\nVersion History:")
+        print("\nHistorique des versions :")
         history.select(
             "version",
             "timestamp",
@@ -59,23 +59,23 @@ def show_table_history(spark, table_path: str, table_name: str):
         ).show(truncate=False)
         
         current_version = history.select("version").first()[0]
-        print(f"\nCurrent version: {current_version}")
+        print(f"\nVersion actuelle : {current_version}")
         
-        print("\nCurrent data sample:")
+        print("\nÉchantillon des données actuelles :")
         spark.read.format("delta").load(table_path).show(5, truncate=False)
         
         if current_version > 0:
-            print(f"\n--- TIME TRAVEL DEMO ---")
-            print(f"Reading version 0 (first version):")
+            print("\n--- Time travel ---")
+            print("Lecture de la version 0 (la première) :")
             spark.read.format("delta").option("versionAsOf", 0).load(table_path).show(5, truncate=False)
             
-            print(f"\nReading previous version ({current_version - 1}):")
+            print(f"\nLecture de la version précédente ({current_version - 1}) :")
             spark.read.format("delta").option("versionAsOf", current_version - 1).load(table_path).show(5, truncate=False)
         
         return True
         
     except Exception as e:
-        print(f"Error reading table: {e}")
+        print(f"Erreur de lecture de la table : {e}")
         return False
 
 
@@ -105,11 +105,11 @@ def main():
                 found_tables += 1
         
         print(f"\n{'='*60}")
-        print(f"Summary: Found {found_tables}/{len(tables)} Delta tables")
+        print(f"Bilan : {found_tables}/{len(tables)} tables Delta trouvées")
         print(f"{'='*60}")
         
         if found_tables == 0:
-            print("\nNo Delta tables found. Run the lake pipeline first:")
+            print("\nAucune table Delta. Lancez d'abord le pipeline du lake :")
             print("  make lake-run")
 
     finally:

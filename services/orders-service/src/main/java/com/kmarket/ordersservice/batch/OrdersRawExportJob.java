@@ -79,7 +79,7 @@ public class OrdersRawExportJob {
                 .format(startedAt);
 
         log.info(
-                "Starting Orders Raw batch export: runId={}",
+                "Début de l'export raw des commandes : runId={}",
                 runId
         );
 
@@ -121,7 +121,7 @@ public class OrdersRawExportJob {
 
         heartbeat.success("orders_export");
         log.info(
-                "Orders Raw batch completed: runId={}, orders={}, items={}, customers={}",
+                "Export raw des commandes terminé : runId={}, commandes={}, lignes={}, clients={}",
                 runId,
                 ordersCount,
                 itemsCount,
@@ -162,7 +162,7 @@ public class OrdersRawExportJob {
                         .build()
         );
 
-        log.info("Manifest written: {}/{}", bucket, manifestPath);
+        log.info("Manifeste écrit : {}/{}", bucket, manifestPath);
     }
 
     private long exportTable(
@@ -226,7 +226,7 @@ public class OrdersRawExportJob {
             }
 
             log.info(
-                    "Extracted dataset={} rows={}",
+                    "Jeu extrait : dataset={} lignes={}",
                     dataset,
                     count.get()
             );
@@ -241,7 +241,7 @@ public class OrdersRawExportJob {
             );
 
             log.info(
-                    "Raw export completed: dataset={}, rows={}, object={}/{}",
+                    "Export raw terminé : dataset={}, lignes={}, objet={}/{}",
                     dataset,
                     count.get(),
                     bucket,

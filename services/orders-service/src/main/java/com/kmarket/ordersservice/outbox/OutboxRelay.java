@@ -52,7 +52,7 @@ public class OutboxRelay {
         }
 
         outboxEventRepository.saveAll(batch);
-        log.debug("Published {} order event(s) to Kafka", batch.size());
+        log.debug("{} événement(s) de commande publié(s) dans Kafka", batch.size());
         return batch.size();
     }
 

@@ -58,7 +58,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
         try {
             token = tokenProvider.getToken();
         } catch (RuntimeException ex) {
-            log.warn("Catalog call aborted: no service token", ex);
+            log.warn("Appel au catalogue annulé : pas de jeton de service", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }
 
@@ -71,7 +71,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
                     .retrieve()
                     .body(Map.class);
         } catch (RestClientException ex) {
-            log.warn("Catalog service call failed", ex);
+            log.warn("Échec de l'appel au service Catalogue", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }
 
@@ -79,7 +79,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
             throw ApiException.upstream("Empty response from Catalog service");
         }
         if (response.get("errors") instanceof List<?> errors && !errors.isEmpty()) {
-            log.warn("Catalog GraphQL returned errors: {}", errors);
+            log.warn("Le catalogue GraphQL a renvoyé des erreurs : {}", errors);
             throw ApiException.upstream("Catalog service returned an error");
         }
 

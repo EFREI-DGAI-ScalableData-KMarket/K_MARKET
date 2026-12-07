@@ -47,13 +47,13 @@ def read_staging_delta(spark, source, dataset):
     try:
         return spark.read.format("delta").load(path)
     except Exception as e:
-        log.warning("Could not read staging/%s/%s: %s", source, dataset, e)
+        log.warning("Impossible de lire staging/%s/%s : %s", source, dataset, e)
         return None
 
 
 def process_orders(spark, orders_df):
     if orders_df is None:
-        log.warning("No orders data to process")
+        log.warning("Aucune commande à traiter")
         return None
 
     curated = orders_df.select(
@@ -81,13 +81,13 @@ def process_orders(spark, orders_df):
     curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = curated.count()
-    log.info("Curated orders: %d records", count)
+    log.info("Curated orders : %d lignes", count)
     return count
 
 
 def process_order_items(spark, items_df, orders_df):
     if items_df is None:
-        log.warning("No order_items data to process")
+        log.warning("Aucune ligne de commande à traiter")
         return None
 
     curated = items_df.select(
@@ -112,13 +112,13 @@ def process_order_items(spark, items_df, orders_df):
     curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = curated.count()
-    log.info("Curated order_items: %d records", count)
+    log.info("Curated order_items : %d lignes", count)
     return count
 
 
 def process_customers(spark, customers_df):
     if customers_df is None:
-        log.warning("No customers data to process")
+        log.warning("Aucun client à traiter")
         return None
 
     curated = customers_df.select(
@@ -139,14 +139,14 @@ def process_customers(spark, customers_df):
     curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = curated.count()
-    log.info("Curated customers: %d records", count)
+    log.info("Curated customers : %d lignes", count)
     return count
 
 
 # Sert à enrichir, jamais à remplacer le prix historique d'une ligne de commande.
 def process_products(spark, products_df):
     if products_df is None:
-        log.warning("No products data to process")
+        log.warning("Aucun produit à traiter")
         return None
 
     curated = products_df.select(
@@ -171,7 +171,7 @@ def process_products(spark, products_df):
     curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = curated.count()
-    log.info("Curated products: %d records", count)
+    log.info("Curated products : %d lignes", count)
     return count
 
 
@@ -196,14 +196,14 @@ def validate_consistency(spark):
             issues.append(f"orders with invalid customer_id: {orphan_orders}")
         
     except Exception as e:
-        log.warning("Consistency check failed: %s", e)
+        log.warning("Échec du contrôle de cohérence : %s", e)
         issues.append(f"Consistency check error: {e}")
     
     if issues:
         for issue in issues:
-            log.warning("CONSISTENCY ISSUE: %s", issue)
+            log.warning("Incohérence : %s", issue)
     else:
-        log.info("Consistency checks passed")
+        log.info("Contrôles de cohérence réussis")
     
     return issues
 
@@ -223,7 +223,7 @@ def write_curation_report(spark, run_id, counts, issues):
     # (CANNOT_DETERMINE_TYPE), alors que le lecteur JSON les accepte.
     report_df = spark.read.json(spark.sparkContext.parallelize([json.dumps(report, default=str)]))
     report_df.coalesce(1).write.mode("overwrite").json(report_path)
-    log.info("Curation report written to %s", report_path)
+    log.info("Rapport curated écrit dans %s", report_path)
 
 
 def main():
@@ -231,7 +231,7 @@ def main():
     spark.sparkContext.setLogLevel("WARN")
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")[:-3] + "Z"
-    log.info("Starting Staging to Curated: run_id=%s", run_id)
+    log.info("Début de staging → curated : run_id=%s", run_id)
 
     try:
         orders_df = read_staging_delta(spark, "orders", "orders")
@@ -250,7 +250,7 @@ def main():
 
         write_curation_report(spark, run_id, counts, issues)
 
-        log.info("Staging to Curated completed successfully")
+        log.info("Staging → curated terminé")
 
     finally:
         spark.stop()

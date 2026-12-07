@@ -49,7 +49,7 @@ def read_curated(spark, table):
     try:
         return spark.read.format("delta").load(path)
     except Exception as e:
-        log.warning("Could not read curated/%s: %s", table, e)
+        log.warning("Impossible de lire curated/%s : %s", table, e)
         return None
 
 
@@ -99,32 +99,32 @@ def daily_kpis(orders_df):
 
 def calculate_sales_daily(spark, orders_df, items_df):
     if orders_df is None:
-        log.warning("Missing data for sales_daily")
+        log.warning("Données manquantes pour sales_daily")
         return None
     daily = daily_kpis(orders_df)
     output_path = f"{ROOT}/consumption/sales_daily"
     daily.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     count = daily.count()
-    log.info("sales_daily: %d days", count)
+    log.info("sales_daily : %d jours", count)
     return count
 
 
 # Overwrite : un rejeu ne crée pas de doublon, et chaque passage crée une version Delta.
 def calculate_sales_hourly(spark, orders_df, items_df):
     if orders_df is None:
-        log.warning("Missing data for sales_hourly")
+        log.warning("Données manquantes pour sales_hourly")
         return None
     hourly = hourly_kpis(orders_df)
     output_path = f"{ROOT}/consumption/sales_hourly"
     hourly.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     count = hourly.count()
-    log.info("sales_hourly: %d hour buckets", count)
+    log.info("sales_hourly : %d heures", count)
     return count
 
 
 def calculate_top_products(spark, items_df, products_df):
     if items_df is None:
-        log.warning("Missing data for top_products")
+        log.warning("Données manquantes pour top_products")
         return None
 
     product_stats = (
@@ -153,13 +153,13 @@ def calculate_top_products(spark, items_df, products_df):
     product_stats.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = product_stats.count()
-    log.info("top_products: %d products", count)
+    log.info("top_products : %d produits", count)
     return count
 
 
 def calculate_sales_by_category(spark, items_df, products_df):
     if items_df is None or products_df is None:
-        log.warning("Missing data for sales_by_category")
+        log.warning("Données manquantes pour sales_by_category")
         return None
 
     items_with_category = items_df.join(
@@ -187,7 +187,7 @@ def calculate_sales_by_category(spark, items_df, products_df):
     category_stats.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
     
     count = category_stats.count()
-    log.info("sales_by_category: %d records", count)
+    log.info("sales_by_category : %d lignes", count)
     return count
 
 
@@ -205,7 +205,7 @@ def write_consumption_report(spark, run_id, counts):
     # (CANNOT_DETERMINE_TYPE), alors que le lecteur JSON les accepte.
     report_df = spark.read.json(spark.sparkContext.parallelize([json.dumps(report, default=str)]))
     report_df.coalesce(1).write.mode("overwrite").json(report_path)
-    log.info("Consumption report written to %s", report_path)
+    log.info("Rapport consumption écrit dans %s", report_path)
 
 
 def main():
@@ -213,7 +213,7 @@ def main():
     spark.sparkContext.setLogLevel("WARN")
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")[:-3] + "Z"
-    log.info("Starting Curated to Consumption: run_id=%s", run_id)
+    log.info("Début de curated → consumption : run_id=%s", run_id)
 
     try:
         orders_df = read_curated(spark, "orders")
@@ -229,7 +229,7 @@ def main():
 
         write_consumption_report(spark, run_id, counts)
 
-        log.info("Curated to Consumption completed successfully")
+        log.info("Curated → consumption terminé")
 
     finally:
         spark.stop()

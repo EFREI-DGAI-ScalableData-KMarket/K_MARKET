@@ -308,7 +308,7 @@ def get_raw_metadata(spark, path: str) -> dict:
         last = datetime.fromtimestamp(latest / 1000, tz=timezone.utc) if latest else None
         return {"schema": None, "row_count": None, "delta_version": None, "last_updated_at": last, "file_count": files}
     except Exception as e:
-        log.warning("Could not list raw folder %s: %s", path, e)
+        log.warning("Impossible de lister le dossier raw %s : %s", path, e)
         return {"schema": None, "row_count": None, "delta_version": None, "last_updated_at": None, "file_count": None}
 
 
@@ -335,7 +335,7 @@ def get_table_metadata(spark, path: str) -> dict:
         }
         
     except Exception as e:
-        log.warning("Could not read table %s: %s", path, e)
+        log.warning("Impossible de lire la table %s : %s", path, e)
         return {
             "schema": None,
             "row_count": None,
@@ -382,7 +382,7 @@ def build_catalog(spark):
         .save(CATALOG_PATH)
     )
     
-    log.info("Data catalog written to %s", CATALOG_PATH)
+    log.info("Catalogue de données écrit dans %s", CATALOG_PATH)
     
     return catalog_df
 
@@ -392,7 +392,7 @@ def show_catalog(spark):
         catalog = spark.read.format("delta").load(CATALOG_PATH)
         
         print("\n" + "="*80)
-        print("K-Market Data Lake Catalog")
+        print("Catalogue du data lake KMarket")
         print("="*80)
         
         catalog.select(
@@ -408,7 +408,7 @@ def show_catalog(spark):
         return catalog
         
     except Exception as e:
-        log.warning("Catalog not found: %s", e)
+        log.warning("Catalogue introuvable : %s", e)
         return None
 
 
@@ -417,13 +417,13 @@ def main():
     spark.sparkContext.setLogLevel("WARN")
 
     try:
-        log.info("Building data catalog...")
+        log.info("Construction du catalogue de données")
         build_catalog(spark)
         
-        log.info("Displaying catalog...")
+        log.info("Affichage du catalogue")
         show_catalog(spark)
         
-        log.info("Data catalog completed successfully")
+        log.info("Catalogue de données terminé")
 
     finally:
         spark.stop()

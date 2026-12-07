@@ -5,8 +5,8 @@ info:
   description: >
     Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics),
     comparés à la veille calculée par le batch du data lake (MinIO, table Delta consumption/sales_hourly).
-    Le service lit ces deux sources ; il n'appelle aucun autre service. Règles des KPI, communes aux deux sources :
-    docs/kpi-definitions.md. Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
+    Le service lit ces deux sources ; il n'appelle aucun autre service. Mêmes règles de calcul des KPI des deux côtés.
+    Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
 servers:
   - url: /v1
 security:
@@ -56,7 +56,7 @@ paths:
         Rôles : admin, analyst, logistics (comme GET /v1/warehouses dans la matrice du sujet ; pas catalog_manager).
         État courant des entrepôts : job Spark temps réel (Kafka → schéma analytics, quelques secondes), comme les
         alertes de saturation de la vue d'ensemble ; à défaut (flux arrêté), le dernier calcul du lake.
-        Historique 24 h : zone consumption du data lake (docs/lake-logistics-tables.md), recalculée par Spark toutes
+        Historique 24 h : zone consumption du data lake, recalculée par Spark toutes
         les 10 min ; l'heure en cours de l'historique prend la valeur du flux.
         Ni flux ni lake : 200 avec status no_data et des listes vides.
         Les expéditions (comptes par statut, liste, passage à l'étape suivante) viennent du service Stock (/v1/shipments).
@@ -284,7 +284,7 @@ components:
               raised_at: { type: string, format: date-time, description: "Début de l'alerte en cours" }
         comparison:
           type: object
-          description: Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, règle R5)
+          description: Écart avec la veille sur les heures pleines terminées (règle R5)
           required: [status, until, history_as_of, kpis]
           properties:
             status: { $ref: "#/components/schemas/HistoryStatus" }
