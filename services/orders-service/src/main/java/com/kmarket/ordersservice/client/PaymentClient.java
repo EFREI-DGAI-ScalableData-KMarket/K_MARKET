@@ -1,5 +1,8 @@
 package com.kmarket.ordersservice.client;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
 public interface PaymentClient {
     PaymentOutcome capture(int orderId, long amountCents, String idempotencyKey);
 
@@ -8,7 +11,7 @@ public interface PaymentClient {
     boolean refund(int orderId);
 
     static String paymentKey(int orderId) {
-        return java.util.UUID.nameUUIDFromBytes(
-                ("order-payment-" + orderId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return UUID.nameUUIDFromBytes(
+                ("order-payment-" + orderId).getBytes(StandardCharsets.UTF_8)).toString();
     }
 }

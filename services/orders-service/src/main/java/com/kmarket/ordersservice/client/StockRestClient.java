@@ -4,10 +4,11 @@ import com.kmarket.ordersservice.exception.ApiException;
 import com.kmarket.ordersservice.entity.OrderItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,29 +50,23 @@ public class StockRestClient implements StockClient {
         }
 
         try {
-            long startNanos = System.nanoTime();
             return restClient.post()
                     .uri("/stock/reserve")
                     .contentType(MediaType.APPLICATION_JSON)
                     .header("Authorization", "Bearer " + token)
                     .body(body)
-                    .exchange((request, response) -> {
-                        int code = response.getStatusCode().value();
-                        HttpStatus status = HttpStatus.resolve(code);
-                        long ms = (System.nanoTime() - startNanos) / 1_000_000;
-                        if (status == HttpStatus.CREATED) {
-                            log.debug("Réservation commande={} -> RESERVED (HTTP 201, {} ms)", orderId, ms);
-                            return StockReservationOutcome.RESERVED;
+                    .exchange((request, response) -> switch (response.getStatusCode().value()) {
+                        case 201 -> StockReservationOutcome.RESERVED;
+                        case 422 -> {
+                            log.info("Réservation commande={} -> INSUFFICIENT : {}", orderId, readBody(response));
+                            yield StockReservationOutcome.INSUFFICIENT;
                         }
-                        if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
-                            log.info("Réservation commande={} -> INSUFFICIENT (HTTP 422, {} ms) : {}",
-                                    orderId, ms, readBody(response));
-                            return StockReservationOutcome.INSUFFICIENT;
+                        default -> {
+                            // Erreur technique, pas un manque de stock : la commande reste pending pour la réconciliation.
+                            log.warn("Réservation commande={} -> UNCERTAIN : HTTP {} inattendu sur POST {}/stock/reserve ; corps={}",
+                                    orderId, response.getStatusCode().value(), baseUrl, readBody(response));
+                            yield StockReservationOutcome.UNCERTAIN;
                         }
-                        // Erreur technique, pas un manque de stock : la commande reste pending pour la réconciliation.
-                        log.warn("Réservation commande={} -> UNCERTAIN : HTTP {} inattendu ({} ms) POST {}/stock/reserve ; corps={}",
-                                orderId, code, ms, baseUrl, readBody(response));
-                        return StockReservationOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
             log.warn("Réservation commande={} -> UNCERTAIN : {} sur POST {}/stock/reserve : {}",
@@ -107,7 +102,6 @@ public class StockRestClient implements StockClient {
 
         Map<String, Object> body = Map.of("order_id", orderId);
         try {
-            long startNanos = System.nanoTime();
             return restClient.post()
                     .uri(uri)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -115,22 +109,15 @@ public class StockRestClient implements StockClient {
                     .body(body)
                     .exchange((request, response) -> {
                         int code = response.getStatusCode().value();
-                        HttpStatus status = HttpStatus.resolve(code);
-                        long ms = (System.nanoTime() - startNanos) / 1_000_000;
-                        if (status != null && status.is2xxSuccessful()) {
-                            log.debug("Stock {} commande={} -> DONE (HTTP {}, {} ms)", action, orderId, code, ms);
+                        if (response.getStatusCode().is2xxSuccessful() || (conflictIsDone && code == 409)) {
                             return StockOperationOutcome.DONE;
                         }
-                        if (conflictIsDone && status == HttpStatus.CONFLICT) {
-                            log.info("Stock {} commande={} -> DONE (HTTP 409 : déjà fait, {} ms)", action, orderId, ms);
-                            return StockOperationOutcome.DONE;
-                        }
-                        if (status == HttpStatus.NOT_FOUND) {
-                            log.info("Stock {} commande={} -> NOT_FOUND (HTTP 404, {} ms)", action, orderId, ms);
+                        if (code == 404) {
+                            log.info("Stock {} commande={} -> NOT_FOUND", action, orderId);
                             return StockOperationOutcome.NOT_FOUND;
                         }
-                        log.warn("Stock {} commande={} -> UNCERTAIN : HTTP {} inattendu ({} ms) POST {}{} ; corps={}",
-                                action, orderId, code, ms, baseUrl, uri, readBody(response));
+                        log.warn("Stock {} commande={} -> UNCERTAIN : HTTP {} inattendu sur POST {}{} ; corps={}",
+                                action, orderId, code, baseUrl, uri, readBody(response));
                         return StockOperationOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
@@ -140,13 +127,13 @@ public class StockRestClient implements StockClient {
         }
     }
 
-    private static String readBody(org.springframework.http.client.ClientHttpResponse response) {
+    private static String readBody(ClientHttpResponse response) {
         try {
             byte[] bytes = response.getBody().readAllBytes();
             if (bytes.length == 0) {
                 return "<empty>";
             }
-            String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+            String text = new String(bytes, StandardCharsets.UTF_8)
                     .replaceAll("\\s+", " ").trim();
             return text.length() > MAX_BODY_LOG_CHARS ? text.substring(0, MAX_BODY_LOG_CHARS) + "…" : text;
         } catch (Exception ex) {

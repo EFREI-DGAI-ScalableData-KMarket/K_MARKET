@@ -22,6 +22,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.io.IOException;
 
 @Configuration
 public class SecurityConfig {
@@ -87,7 +88,7 @@ public class SecurityConfig {
     }
 
     private void writeError(HttpServletResponse response, int status, String code, String message)
-            throws java.io.IOException {
+            throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         String body = """

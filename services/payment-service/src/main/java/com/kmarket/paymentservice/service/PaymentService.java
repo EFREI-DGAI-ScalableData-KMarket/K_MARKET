@@ -12,6 +12,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.transaction.annotation.Propagation;
 
 @Service
 @RequiredArgsConstructor
@@ -21,8 +24,8 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
 
     // Passer par le proxy Spring, sinon le REQUIRES_NEW de persistFailed est ignoré.
-    @org.springframework.beans.factory.annotation.Autowired
-    @org.springframework.context.annotation.Lazy
+    @Autowired
+    @Lazy
     private PaymentService self;
 
     @Value("${payments.limit-cents:20000}")
@@ -100,7 +103,7 @@ public class PaymentService {
     }
 
     // Transaction à part : la ligne 'failed' reste en base même si capture() lève une exception.
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void persistFailed(String idempotencyKey, PaymentCreateRequest request) {
         Payment payment = new Payment();
         payment.setOrderId(request.orderId());

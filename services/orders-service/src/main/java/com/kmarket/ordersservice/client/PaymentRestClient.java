@@ -3,7 +3,6 @@ package com.kmarket.ordersservice.client;
 import com.kmarket.ordersservice.exception.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
@@ -48,24 +47,19 @@ public class PaymentRestClient implements PaymentClient {
                     .header("Authorization", "Bearer " + token)
                     .header("Idempotency-Key", idempotencyKey)
                     .body(body)
-                    .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status == HttpStatus.CREATED) {
-                            return PaymentOutcome.SUCCEEDED;
-                        }
-                        if (status == HttpStatus.CONFLICT) {
+                    .exchange((request, response) -> switch (response.getStatusCode().value()) {
+                        case 201 -> PaymentOutcome.SUCCEEDED;
+                        case 422 -> PaymentOutcome.DECLINED;
+                        case 409 -> {
                             // Clé déjà utilisée (relance après une réponse perdue) : on relit le paiement au lieu de débiter à nouveau.
-                            log.info("Encaissement de la commande {} : 409 (déjà fait), relecture du paiement",
-                                    orderId);
+                            log.info("Encaissement de la commande {} : 409 (déjà fait), relecture du paiement", orderId);
                             PaymentOutcome recovered = lookup(orderId);
-                            return recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
+                            yield recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
                         }
-                        if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
-                            return PaymentOutcome.DECLINED;
+                        default -> {
+                            log.warn("Encaissement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
+                            yield PaymentOutcome.UNCERTAIN;
                         }
-                        log.warn("Encaissement de la commande {} : statut inattendu {}",
-                                orderId, response.getStatusCode());
-                        return PaymentOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
             // Timeout ou erreur réseau : le paiement a peut-être eu lieu, ce n'est pas un refus.
@@ -88,17 +82,13 @@ public class PaymentRestClient implements PaymentClient {
             return restClient.get()
                     .uri("/payments/{orderId}", orderId)
                     .header("Authorization", "Bearer " + token)
-                    .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status == HttpStatus.OK) {
-                            return classify(readStatus(response.bodyTo(Map.class)), orderId);
+                    .exchange((request, response) -> switch (response.getStatusCode().value()) {
+                        case 200 -> classify(readStatus(response.bodyTo(Map.class)), orderId);
+                        case 404 -> PaymentOutcome.NOT_FOUND;
+                        default -> {
+                            log.warn("Lecture du paiement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
+                            yield PaymentOutcome.UNCERTAIN;
                         }
-                        if (status == HttpStatus.NOT_FOUND) {
-                            return PaymentOutcome.NOT_FOUND;
-                        }
-                        log.warn("Lecture du paiement de la commande {} : statut inattendu {}",
-                                orderId, response.getStatusCode());
-                        return PaymentOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
             log.warn("Échec de la lecture du paiement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
@@ -121,18 +111,12 @@ public class PaymentRestClient implements PaymentClient {
                     .uri("/payments/{orderId}/refund", orderId)
                     .header("Authorization", "Bearer " + token)
                     .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status != null && status.is2xxSuccessful()) {
+                        int code = response.getStatusCode().value();
+                        // 409 / 404 : déjà remboursé ou jamais payé, plus rien à compenser.
+                        if (response.getStatusCode().is2xxSuccessful() || code == 409 || code == 404) {
                             return true;
                         }
-                        // Déjà remboursé ou jamais payé : plus rien à compenser.
-                        if (status == HttpStatus.CONFLICT || status == HttpStatus.NOT_FOUND) {
-                            log.info("Remboursement de la commande {} : {} (déjà compensé)",
-                                    orderId, response.getStatusCode());
-                            return true;
-                        }
-                        log.warn("Remboursement de la commande {} : statut inattendu {}",
-                                orderId, response.getStatusCode());
+                        log.warn("Remboursement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
                         return false;
                     });
         } catch (Exception ex) {

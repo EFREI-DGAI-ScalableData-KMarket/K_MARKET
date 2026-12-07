@@ -46,6 +46,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 @RequiredArgsConstructor
@@ -62,7 +63,7 @@ public class OrderService {
     private final OrderEventPublisher orderEventPublisher;
 
     // Passer par le proxy Spring, sinon @Transactional est ignoré sur this.method().
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     @Lazy
     private OrderService self;
 
