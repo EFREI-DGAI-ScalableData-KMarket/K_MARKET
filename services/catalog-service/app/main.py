@@ -1,6 +1,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -20,19 +21,27 @@ scheduler = BackgroundScheduler(timezone="UTC")
 
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
+STARTUP_RETRY_SECONDS = 60
 
 
-def run_catalog_export():
+def run_catalog_export() -> bool:
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() != "true":
-        return
+        return False
     
     try:
         from app.batch.catalog_raw_export import export_products
         count = export_products()
         TASK_LAST_SUCCESS.labels("catalog_export").set_to_current_time()
         log.info("Export planifié du catalogue terminé : %d produits", count)
+        return True
     except Exception as e:
         log.exception("Échec de l'export planifié du catalogue : %s", e)
+        return False
+
+
+def run_startup_export():
+    if run_catalog_export():
+        scheduler.remove_job("catalog_export_startup")
 
 
 @asynccontextmanager
@@ -53,7 +62,12 @@ async def lifespan(app: FastAPI):
                     max_instances=1, coalesce=True
                 )
                 # Rattrapage au démarrage : une machine en veille à 2 h (Codespace) manquerait l'export de la nuit.
-                scheduler.add_job(run_catalog_export, id="catalog_export_startup", name="Catalog Raw Export (démarrage)")
+                # Répété chaque minute jusqu'à la réussite : le service démarre souvent avant que minio-init ait créé son compte.
+                scheduler.add_job(
+                    run_startup_export, trigger="interval", seconds=STARTUP_RETRY_SECONDS,
+                    next_run_time=datetime.now(timezone.utc),
+                    id="catalog_export_startup", name="Catalog Raw Export (démarrage)", max_instances=1
+                )
                 scheduler.start()
                 log.info("Planificateur d'export du catalogue démarré : %s", cron_expr)
         except Exception as e:
