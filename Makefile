@@ -28,21 +28,6 @@ ALL_PROFILES = --profile lake --profile stream --profile spark --profile lake-pi
 COMPOSE_ALL = docker compose $(ALL_PROFILES)
 CHECKPOINTS_DIR = /opt/spark-checkpoints
 
-up: .env         ## Démarre les bases + seed (rien d'autre)
-	$(call compose_up,)
-
-up-lake: .env    ## Démarre les bases + seed + MinIO (Data Lake)
-	$(call compose_up,--profile lake)
-
-up-stream: .env  ## Démarre les bases + seed + Kafka (streaming)
-	$(call compose_up,--profile stream)
-
-up-spark: .env   ## Démarre les bases + seed + Spark
-	$(call compose_up,--profile spark)
-
-up-lake-stream: .env  ## Bases + seed + MinIO + Kafka
-	$(call compose_up,--profile lake --profile stream)
-
 up-all: .env     ## Démarre tout, jobs temps réel et ingestion raw compris (bases + seed + MinIO + Kafka + Spark)
 	$(call compose_up,$(ALL_PROFILES))
 
@@ -64,45 +49,11 @@ ORDERS ?= 20000
 reseed: .env     ## Vide les tables et regénère tout (make reseed ORDERS=500000)
 	docker compose run --rm seed --reset --orders $(ORDERS)
 
-logs:            ## Affiche les logs du seed
-	docker compose logs seed
-
-orders-logs:     ## Affiche les logs du service Commandes (+ relais outbox si lancé)
-	docker compose logs -f orders-service orders-outbox-relay
-
-orders-events:   ## Événements Kafka de Commandes en direct (topic orders.events)
-	$(MAKE) kafka-tail TOPIC=orders.events
-
-payment-logs:    ## Affiche les logs du service Paiement
-	docker compose logs -f payment-service
-
 psql:            ## Ouvre psql en superutilisateur
 	docker compose exec postgres psql -U postgres -d kmarket
 
 mongo:           ## Ouvre mongosh sur la base kmarket
 	docker compose exec mongo sh -c 'mongosh -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin kmarket'
-
-kafka:           ## Liste les topics Kafka (console web : http://localhost:8080)
-	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
-
-spark:           ## Ouvre un shell Spark sur le master (console web : http://localhost:8081)
-	docker compose exec spark-master /opt/spark/bin/spark-shell --master spark://spark-master:7077
-
-minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : http://localhost:9001)
-	docker compose exec minio sh
-
-spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
-	docker compose --profile spark up -d \
-		--no-deps --force-recreate spark-master
-
-mc: .env  ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
-	docker compose --profile lake run --rm mc $(ARGS)
-
-mc-ls: .env  ## Liste les fichiers du Data Lake MinIO
-	docker compose --profile lake run --rm mc ls --recursive local/kmarket-lake
-
-mc-up: .env  ## Envoie un fichier vers MinIO
-	docker compose --profile lake run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
 
 explain:         ## Démo EXPLAIN avant/après index (après make reseed ORDERS=500000)
 	docker compose exec -T postgres psql -U postgres -d kmarket -X < data/demo/explain.sql
@@ -112,10 +63,6 @@ backup:          ## Sauvegarde PostgreSQL + MongoDB dans backups/
 
 restore-test:    ## Restaure la dernière sauvegarde dans des bases de test et compare
 	./scripts/restore-test.sh
-
-fix-net:         ## Codespace : autorise le trafic entre conteneurs (règle iptables-legacy)
-	sudo iptables-legacy -C FORWARD -i br-+ -o br-+ -j ACCEPT 2>/dev/null || \
-	sudo iptables-legacy -I FORWARD -i br-+ -o br-+ -j ACCEPT
 
 test-stock: .env   ## Tests d'intégration du service Stock (pile lancée + seed requis), puis nettoyage de leurs traces
 	@set -a && . ./.env && set +a && python -m pytest services/stock-service/tests -v -p no:cacheprovider; \
@@ -130,16 +77,11 @@ clean-test-data:   ## Supprime expéditions, réservations et lignes de stock de
 	  -c "DELETE FROM inventory.reservations WHERE (order_id >= 900000000 OR product_id >= 900000000) AND status <> 'reserved'" \
 	  -c "DELETE FROM inventory.stock WHERE product_id >= 900000000"
 
-
 test-e2e: .env   ## Parcours complet via la gateway : client → commande payée → préparation (pile lancée + seed)
 	@set -a && . ./.env && set +a && python -m pytest tests/e2e -v -p no:cacheprovider
 
 test-catalog: .env   ## Tests d'intégration du service Catalogue (pile lancée + seed requis)
 	@set -a && . ./.env && set +a && python -m pytest services/catalog-service/tests -v -p no:cacheprovider
-
-kafka-tail:      ## Événements Kafka en direct (make kafka-tail TOPIC=inventory.shipment-status-changed)
-	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-	  --topic $(or $(TOPIC),inventory.stock-changed) --from-beginning --property print.key=true
 
 traffic: .env    ## Simule des clients pendant 120 s dans ce terminal (DURATION=, RPS=, SALES=1 pour de vraies ventes, HOT=23,154)
 	@set -a && . ./.env && set +a && $(PYTHON) scripts/traffic.py --duration $(or $(DURATION),120) --rps $(or $(RPS),10) $(if $(SALES),--sales) $(if $(HOT),--hot $(HOT))
@@ -216,13 +158,6 @@ lake-run: .env  ## Pipeline complet du lake (raw → staging → curated → con
 	$(MAKE) lake-catalog || (echo "Data catalog FAILED"; exit 1)
 	@echo "Pipeline du data lake terminé."
 
-lake-verify: .env  ## Liste les objets du lake dans MinIO
-	@echo "Verifying Data Lake structure..."
-	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/raw/ || echo "No raw data"
-	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/staging/ || echo "No staging data"
-	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/curated/ || echo "No curated data"
-	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/consumption/ || echo "No consumption data"
-
 lake-logistics: .env  ## Logistique : raw/kafka + entrepôts -> staging -> curated -> consumption (remplissage, expéditions)
 	$(SPARK_LAKE_SUBMIT) /opt/spark/jobs/batch/logistics_pipeline.py
 
@@ -248,3 +183,69 @@ lake-export-catalog: .env  ## Exporte tout de suite le catalogue vers raw
 		MINIO_SECRET_KEY="$$MINIO_ROOT_PASSWORD" \
 		python services/catalog-service/app/batch/catalog_raw_export.py
 
+# ============================== TO DELETE ==============================
+# Cibles de développement, à supprimer avant le rendu.
+
+up: .env         ## Démarre les bases + seed (rien d'autre)
+	$(call compose_up,)
+
+up-lake: .env    ## Démarre les bases + seed + MinIO (Data Lake)
+	$(call compose_up,--profile lake)
+
+up-stream: .env  ## Démarre les bases + seed + Kafka (streaming)
+	$(call compose_up,--profile stream)
+
+up-spark: .env   ## Démarre les bases + seed + Spark
+	$(call compose_up,--profile spark)
+
+up-lake-stream: .env  ## Bases + seed + MinIO + Kafka
+	$(call compose_up,--profile lake --profile stream)
+
+logs:            ## Affiche les logs du seed
+	docker compose logs seed
+
+orders-logs:     ## Affiche les logs du service Commandes (+ relais outbox si lancé)
+	docker compose logs -f orders-service orders-outbox-relay
+
+orders-events:   ## Événements Kafka de Commandes en direct (topic orders.events)
+	$(MAKE) kafka-tail TOPIC=orders.events
+
+payment-logs:    ## Affiche les logs du service Paiement
+	docker compose logs -f payment-service
+
+kafka:           ## Liste les topics Kafka (console web : http://localhost:8080)
+	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+
+spark:           ## Ouvre un shell Spark sur le master (console web : http://localhost:8081)
+	docker compose exec spark-master /opt/spark/bin/spark-shell --master spark://spark-master:7077
+
+minio:           ## Ouvre un shell mc dans le conteneur MinIO (console web : http://localhost:9001)
+	docker compose exec minio sh
+
+spark-restart: .env  ## Recrée Spark Master après modification de Docker Compose
+	docker compose --profile spark up -d \
+		--no-deps --force-recreate spark-master
+
+mc: .env  ## Client S3 mc : passer la commande dans ARGS (make mc ARGS="ls local/kmarket-lake")
+	docker compose --profile lake run --rm mc $(ARGS)
+
+mc-ls: .env  ## Liste les fichiers du Data Lake MinIO
+	docker compose --profile lake run --rm mc ls --recursive local/kmarket-lake
+
+mc-up: .env  ## Envoie un fichier vers MinIO
+	docker compose --profile lake run --rm mc cp /data-in/$(FILE) local/kmarket-lake/$(DEST)
+
+fix-net:         ## Codespace : autorise le trafic entre conteneurs (règle iptables-legacy)
+	sudo iptables-legacy -C FORWARD -i br-+ -o br-+ -j ACCEPT 2>/dev/null || \
+	sudo iptables-legacy -I FORWARD -i br-+ -o br-+ -j ACCEPT
+
+kafka-tail:      ## Événements Kafka en direct (make kafka-tail TOPIC=inventory.shipment-status-changed)
+	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+	  --topic $(or $(TOPIC),inventory.stock-changed) --from-beginning --property print.key=true
+
+lake-verify: .env  ## Liste les objets du lake dans MinIO
+	@echo "Verifying Data Lake structure..."
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/raw/ || echo "No raw data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/staging/ || echo "No staging data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/curated/ || echo "No curated data"
+	docker compose run --rm mc ls local/${LAKE_BUCKET:-kmarket-lake}/consumption/ || echo "No consumption data"
