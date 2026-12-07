@@ -6,7 +6,6 @@ import { useProductsByIds } from '../catalog/api';
 import { useOrder } from './api';
 import { OrderActions, StatusBadge, StatusSteps } from './parts';
 
-/** Panneau latéral d'une commande : avancement, actions, client, articles (noms et vignettes du catalogue). Échap ou clic à côté pour fermer. */
 export function OrderPanel({ id, onClose }: { id: number; onClose: () => void }) {
   const order = useOrder(id);
   const o = order.data;

@@ -1,13 +1,4 @@
-"""Appels du catalogue vers les autres services (Stock, Commandes) avec le compte technique (D6).
-
-- Jeton : CATALOG_API_KEY échangée contre un JWT court service_account (POST /auth/token), mis en cache.
-- Délai : 5 s par tentative, puis erreur UPSTREAM_ERROR (le produit n'est pas touché).
-- Nouvel essai (3 tentatives, 0,2 s puis 0,4 s d'attente), seulement quand c'est sans risque :
-  * requête idempotente (GET, DELETE) : erreur réseau ou 502 / 503 / 504 ;
-  * requête non idempotente (POST /stock) : seulement si la connexion n'a pas pu s'établir
-    (la requête n'est jamais partie). Après un délai de lecture, le stock a peut-être été créé :
-    rejouer donnerait 409 et la compensation supprimerait un produit dont le stock existe.
-"""
+# Appels vers Stock et Commandes avec le compte technique : 5 s par tentative, 3 tentatives, puis UPSTREAM_ERROR.
 import time
 
 import httpx
@@ -24,7 +15,6 @@ _token: dict = {"value": None, "expires_at": 0.0}
 
 
 def _send(method: str, url: str, *, idempotent: bool, **kwargs) -> httpx.Response:
-    """Une requête avec nouveaux essais (voir l'en-tête du module). Lève httpx.HTTPError après le dernier essai."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             r = httpx.request(method, url, timeout=TIMEOUT_S, **kwargs)
@@ -42,7 +32,6 @@ def _send(method: str, url: str, *, idempotent: bool, **kwargs) -> httpx.Respons
 
 
 def service_token() -> str:
-    """JWT service_account du catalogue ; mis en cache jusqu'à 30 s avant expiration."""
     if _token["value"] and time.time() < _token["expires_at"] - 30:
         return _token["value"]
     if not settings.auth_url:
@@ -62,7 +51,6 @@ def service_token() -> str:
 
 
 def call(method: str, url: str, *, idempotent: bool, service: str, **kwargs) -> httpx.Response:
-    """Appel authentifié par le compte technique. Erreur réseau persistante : UPSTREAM_ERROR."""
     headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {service_token()}"}
     try:
         return _send(method, url, idempotent=idempotent, headers=headers, **kwargs)
@@ -71,7 +59,6 @@ def call(method: str, url: str, *, idempotent: bool, service: str, **kwargs) -> 
 
 
 def error_message(r: httpx.Response) -> str:
-    """Message du schéma Error des services, sinon le texte brut."""
     if r.headers.get("content-type", "").startswith("application/json"):
         return r.json().get("message", r.text)
     return r.text

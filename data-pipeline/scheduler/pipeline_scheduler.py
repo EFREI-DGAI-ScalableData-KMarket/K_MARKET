@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""
-Data Lake Pipeline Scheduler
-
-Orchestrates the complete data lake pipeline on a schedule:
-1. Raw → Staging
-2. Staging → Curated  
-3. Curated → Consumption
-
-Runs as a standalone service that submits Spark jobs via spark-submit.
-
-Schedule configuration via environment variables:
-- PIPELINE_SCHEDULE: Cron expression (default: "0 3 * * *" = 3:00 AM daily)
-- PIPELINE_ENABLED: "true" to enable (default: "false")
-"""
 
 import logging
 import os
@@ -30,19 +16,16 @@ logging.basicConfig(
 )
 log = logging.getLogger("pipeline-scheduler")
 
-# Configuration
 PIPELINE_ENABLED = os.getenv("PIPELINE_ENABLED", "false").lower() == "true"
-PIPELINE_SCHEDULE = os.getenv("PIPELINE_SCHEDULE", "*/10 * * * *")  # Every 10 mins
+PIPELINE_SCHEDULE = os.getenv("PIPELINE_SCHEDULE", "*/10 * * * *")
 SPARK_MASTER = os.getenv("SPARK_MASTER", "spark://spark-master:7077")
 SPARK_SUBMIT = os.getenv("SPARK_SUBMIT", "/opt/spark/bin/spark-submit")
 JOBS_PATH = os.getenv("JOBS_PATH", "/opt/spark/jobs/batch")
 METRICS_PORT = int(os.getenv("METRICS_PORT", "9102"))
 
-# Même métrique que les services (page « Données », alerte TaskLate) : dernier passage complet du pipeline.
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
-# Spark configuration for Delta Lake
 SPARK_CONF = [
     "--master", SPARK_MASTER,
     "--conf", "spark.jars.ivy=/tmp/.ivy2",
@@ -57,7 +40,6 @@ SPARK_CONF = [
     "--conf", "spark.executor.memory=512m",
 ]
 
-# Pipeline stages in execution order
 PIPELINE_STAGES = [
     ("raw_to_staging", "raw_to_staging.py"),
     ("staging_to_curated", "staging_to_curated.py"),
@@ -68,11 +50,6 @@ PIPELINE_STAGES = [
 
 
 def run_spark_job(job_name: str, script: str) -> bool:
-    """
-    Submit a Spark job and wait for completion.
-    
-    Returns True if successful, False otherwise.
-    """
     script_path = f"{JOBS_PATH}/{script}"
     
     cmd = [SPARK_SUBMIT] + SPARK_CONF + [script_path]
@@ -85,7 +62,7 @@ def run_spark_job(job_name: str, script: str) -> bool:
             cmd,
             capture_output=True,
             text=True,
-            timeout=3600  # 1 hour timeout per stage
+            timeout=3600
         )
         
         if result.returncode == 0:
@@ -109,11 +86,6 @@ def run_spark_job(job_name: str, script: str) -> bool:
 
 
 def run_pipeline():
-    """
-    Execute the complete data lake pipeline.
-    
-    Runs all stages in order. Stops on first failure.
-    """
     started_at = datetime.now(timezone.utc)
     run_id = started_at.strftime("%Y%m%dT%H%M%SZ")
     
@@ -146,7 +118,6 @@ def run_pipeline():
 
 
 def run_pipeline_job():
-    """Job wrapper for the scheduler."""
     try:
         run_pipeline()
     except Exception as e:
@@ -165,7 +136,6 @@ def main():
     log.info("Schedule: %s", PIPELINE_SCHEDULE)
     log.info("Spark master: %s", SPARK_MASTER)
     
-    # Parse cron expression
     try:
         parts = PIPELINE_SCHEDULE.split()
         if len(parts) == 5:
@@ -185,23 +155,20 @@ def main():
         log.error("Failed to parse schedule: %s", e)
         sys.exit(1)
     
-    # Create scheduler
     scheduler = BlockingScheduler(timezone="UTC")
     
-    # Add pipeline job
     scheduler.add_job(
         run_pipeline_job,
         trigger=trigger,
         id="data_lake_pipeline",
         name="Data Lake Pipeline",
-        max_instances=1,  # Prevent overlapping runs
-        coalesce=True,    # Skip missed runs
+        max_instances=1,
+        coalesce=True,
     )
     
     # Avant start(), le job n'a pas encore de next_run_time (APScheduler 3) : on le demande au déclencheur.
     log.info("Scheduler started. Next run: %s", trigger.get_next_fire_time(None, datetime.now(timezone.utc)))
     
-    # Also run once at startup if requested
     if os.getenv("PIPELINE_RUN_ON_START", "false").lower() == "true":
         log.info("Running pipeline on startup (PIPELINE_RUN_ON_START=true)")
         run_pipeline_job()

@@ -7,12 +7,6 @@ export type StockAlert = DashboardSummary['stock_alerts'][number];
 
 const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
 
-/**
- * Une rupture proche levée par le job temps réel : le stock tiendrait moins de 30 min au rythme de vente des
- * 5 dernières minutes. Vue d'ensemble et Logistique ; onClick (facultatif) rend la ligne cliquable.
- * Le contour de survol est dessiné à l'intérieur (ring-inset) : la liste qui contient la ligne défile
- * (overflow-y-auto) et couperait un contour dessiné à l'extérieur.
- */
 export function StockAlertItem({ alert: a, product: p, onClick }: { alert: StockAlert; product?: ProductSummary; onClick?: () => void }) {
   const out = a.remaining_units === 0;
   const body = (
@@ -27,7 +21,6 @@ export function StockAlertItem({ alert: a, product: p, onClick }: { alert: Stock
       <Badge tone={out ? 'bad' : 'warn'}>{out ? 'Rupture' : `≈ ${Math.max(1, Math.round(a.minutes_left))} min`}</Badge>
     </>
   );
-  // Mêmes couleurs partout : rouge = en rupture (plus rien à vendre), jaune = rupture proche (il reste du stock).
   const cls = `flex w-full items-center gap-3 rounded-2xl ${out ? 'bg-bad-bg' : 'bg-warn-bg'} px-4 py-3 text-left`;
   return (
     <li>

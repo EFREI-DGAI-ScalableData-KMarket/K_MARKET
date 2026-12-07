@@ -4,10 +4,6 @@ import { Button, Notice, fieldClass } from '../../ui/ui';
 import { useCreateStock, useWarehouseFill } from './api';
 import { capacityCheck } from './capacity';
 
-/**
- * Ajouter un produit dans un entrepôt où il n'a pas encore de stock (POST /stock). Les entrepôts pleins sont grisés ;
- * au-dessus de 90 % l'ajout reste possible, avec un avertissement. Même construction que AdjustStockDialog (portail).
- */
 export function AddStockDialog({ productId, existing, onClose }: { productId: number; existing: number[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const create = useCreateStock();

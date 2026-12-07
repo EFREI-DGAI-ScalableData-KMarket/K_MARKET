@@ -1,7 +1,3 @@
-"""Tests unitaires des calculs de KPI (app/kpi.py) : sans pile, sans base, sans lake.
-
-Lancement : make test-dashboard (avec les tests d'intégration) ou python -m pytest services/dashboard-service/tests/test_kpi.py
-"""
 import pathlib
 import sys
 

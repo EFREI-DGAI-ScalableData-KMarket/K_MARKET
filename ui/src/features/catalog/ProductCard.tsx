@@ -7,22 +7,17 @@ import { CATEGORY_LABELS } from './categories';
 
 type Props = {
   product: ProductSummary;
-  /** value : quantité totale, null = pas de ligne de stock, undefined = pas encore chargé */
   stock: { value: number | null | undefined; loading: boolean; error: Error | null };
-  /** Ouvre la fiche (modifiable ou en lecture seule selon le rôle). */
   onOpen?: () => void;
-  /** Absent pour un rôle en lecture seule : pas de menu « ⋯ ». */
   onToggleStatus?: () => void;
   busy?: boolean;
 };
 
-/** Carte produit. Clic : ouvre la fiche. Menu « ⋯ » : Modifier, Archiver / Réactiver. */
 export function ProductCard({ product: p, stock, onOpen, onToggleStatus, busy }: Props) {
   const archived = p.status === 'inactive';
   const content = (
     <>
       <div className="relative">
-        {/* Visuel SVG servi par le catalogue, sans jeton (une balise <img> n'en envoie pas). */}
         <img src={p.image_url} alt="" loading="lazy" className={`aspect-[4/3] w-full bg-surface-2 object-cover ${archived ? 'opacity-55' : ''}`} />
         {archived && (
           <span className="absolute left-3 top-3">
@@ -66,7 +61,6 @@ function CardMenu({ archived, busy, onEdit, onToggleStatus }: { archived: boolea
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  // Fermeture : clic à l'extérieur ou Échap (le focus revient sur le bouton « ⋯ »).
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: PointerEvent) => {

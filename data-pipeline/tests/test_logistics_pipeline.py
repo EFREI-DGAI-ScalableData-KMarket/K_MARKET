@@ -1,7 +1,3 @@
-"""Test du pipeline logistique sans MinIO ni Delta : contrôles, doublons, remplissage, historique, expéditions.
-
-Lancement : make test-spark (dans spark-master), ou python3 data-pipeline/tests/test_logistics_pipeline.py avec pyspark.
-"""
 import json, os, sys
 os.environ.setdefault("MINIO_ACCESS_KEY", "test")
 os.environ.setdefault("MINIO_SECRET_KEY", "test")

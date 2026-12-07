@@ -7,7 +7,6 @@ import { Logo } from '../ui/Logo';
 import { LoginIllustration } from './LoginIllustration';
 import { GESTION } from '../app/paths';
 
-/** Comptes créés par seed/seed.py (mot de passe : DEMO_PASSWORD). Absents du build de production. */
 const DEMO_ACCOUNTS = import.meta.env.DEV
   ? [
       { label: 'Admin', email: 'admin@market.test' },
@@ -17,18 +16,16 @@ const DEMO_ACCOUNTS = import.meta.env.DEV
     ]
   : [];
 
-/** Un compte client (rôle customer) n'entre pas dans le back-office (D9). */
 const CLIENT_MESSAGE = "Ce compte est un compte client : cet espace est réservé à l'équipe KMarket.";
 
 const fieldCls =
   'min-h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-ink outline-none transition-colors focus:border-accent';
 
-/** Retour après connexion : seulement vers une page de l'espace de gestion (pas de redirection ouverte). */
 function safeNext(next: string | null): string {
   return next && (next === GESTION || next.startsWith(`${GESTION}/`) || next.startsWith(`${GESTION}?`)) ? next : GESTION;
 }
 export function LoginPage() {
-  useTheme(); // même thème que le reste de l'application
+  useTheme();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [email, setEmail] = useState('');
@@ -58,7 +55,6 @@ export function LoginPage() {
 
   return (
     <main className="grid min-h-screen bg-surface md:grid-cols-[1.1fr_1fr]">
-      {/* Illustration : masquée sur petit écran, le formulaire passe en premier */}
       <section className="relative hidden flex-col items-center justify-center gap-6 overflow-hidden bg-linear-to-br from-accent/5 via-surface-2 to-accent/25 px-10 py-12 md:flex">
         <LoginIllustration className="w-full max-w-[460px]" />
         <div className="max-w-md text-center">
@@ -67,7 +63,6 @@ export function LoginPage() {
           </p>
           <p className="mt-2 text-muted">Bienvenue dans les coulisses de KMarket.</p>
         </div>
-        {/* Séparation en vague avec le panneau du formulaire */}
         <svg
           aria-hidden="true"
           viewBox="0 0 60 800"

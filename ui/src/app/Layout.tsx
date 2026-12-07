@@ -21,10 +21,6 @@ const TABS: { tab: Tab; to: string; label: string }[] = [
 
 type FiringAlerts = NonNullable<ReturnType<typeof useFiringAlerts>['data']>;
 
-/**
- * Menu latéral à gauche (onglets, puis thème et utilisateur en bas) et contenu à droite.
- * Sous 768 px de large, le menu passe au-dessus du contenu et les onglets défilent en ligne.
- */
 export function Layout() {
   const [theme, toggleTheme] = useTheme();
   const roles = getRoles();
@@ -83,7 +79,6 @@ export function Layout() {
                 )}
               </NavLink>
             ) : (
-              // Onglet interdit à ce rôle : visible mais grisé et non cliquable, avec la raison au survol (D9).
               <span
                 key={t.to}
                 role="link"
@@ -142,7 +137,6 @@ export function Layout() {
   );
 }
 
-/** Suit les alertes Prometheus (compteur du menu) et notifie chaque nouvelle alerte. Monté seulement si le rôle y a accès. */
 function AlertWatcher({ onChange }: { onChange: (alerts: FiringAlerts) => void }) {
   const navigate = useNavigate();
   const alerts = useFiringAlerts();

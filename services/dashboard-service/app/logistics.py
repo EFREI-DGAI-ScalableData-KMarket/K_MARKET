@@ -1,14 +1,3 @@
-"""Onglet Logistique : mise en forme (fonctions pures, testées sans base ni lake).
-
-Deux sources, comme le reste du tableau de bord (architecture Lambda) :
-- état courant des entrepôts : analytics.warehouse_fill, écrit par le job temps réel (Kafka → Spark → Postgres,
-  quelques secondes ; cible du sujet pour logistics : p95 < 5 s). À défaut (flux arrêté), consumption/warehouse_fill ;
-- historique sur 24 h : tables consumption du lake (docs/lake-logistics-tables.md), recalculées toutes les 10 min
-  par data-pipeline/batch/logistics_pipeline.py. Les expéditions par statut ne passent plus par ici : l'écran compte
-  directement dans le service Stock, comme sa liste (deux sources pour un même chiffre se contredisaient).
-L'heure en cours de la courbe prend la valeur du flux : la courbe finit sur le chiffre de la carte.
-Le service ne recalcule rien : il trie, complète les zéros et convertit les heures de Paris en instants.
-"""
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -18,9 +7,6 @@ HISTORY_HOURS = 24
 
 
 def build(live: list[dict] | None, fill: list[dict] | None, hourly: list[dict] | None, now: datetime) -> dict:
-    """Réponse de GET /v1/dashboard/logistics. live : lignes de analytics.warehouse_fill (None ou vide si le flux
-    n'a rien écrit) ; pour un entrepôt présent des deux côtés, le flux l'emporte. Ni flux ni lake : status no_data
-    et listes vides. Une table du lake absente donne seulement une liste vide."""
     fill, hourly, live = fill or [], hourly or [], live or []
     by_id = {int(r["warehouse_id"]): {
         "warehouse_id": int(r["warehouse_id"]), "name": r["warehouse_name"], "used_units": int(r["used_units"]),

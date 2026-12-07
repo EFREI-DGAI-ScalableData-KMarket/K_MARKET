@@ -1,12 +1,4 @@
-"""Métriques GraphQL par opération : tout passe par POST /v1/catalog, la métrique HTTP ne distingue donc pas une
-lecture d'une mutation, ni une réussite d'un refus (GraphQL répond 200 avec ses erreurs dans le corps).
-
-kmarket_graphql_operations_total{operation, outcome} : operation = query | mutation ; outcome = ok, ou le code
-d'erreur renvoyé (FORBIDDEN, UNAUTHORIZED…), INVALID_QUERY pour une requête rejetée avant exécution,
-INTERNAL pour une erreur inattendue sans code.
-kmarket_graphql_operation_duration_seconds{operation} : durée de traitement.
-Indicateurs du rôle catalog_manager dans Grafana (tableau « Streaming et rôles » du sujet).
-"""
+# Tout passe par POST /v1/catalog et GraphQL répond 200 même en erreur : la métrique HTTP ne suffit pas.
 import time
 
 from prometheus_client import Counter, Histogram

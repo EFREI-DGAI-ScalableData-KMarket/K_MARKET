@@ -1,23 +1,3 @@
-"""
-Logistics pipeline: Raw -> Staging -> Curated -> Consumption (Delta), for the Logistique tab.
-
-Sources (raw zone):
-- raw/kafka/                      inventory.stock-changed and inventory.shipment-status-changed,
-                                  copied by spark/streaming/raw_ingest.py (one JSON line per Kafka message)
-- raw/inventory/warehouses/       warehouse names and capacities, exported by stock-service
-
-Zones written (Delta, recomputed in full on each run: a re-run never duplicates, each run is a new version):
-- staging/inventory/stock_events, shipment_events, warehouses   parsed, checked, deduplicated by event_id
-- staging/quarantine/<dataset>/run_id=<run>                     rejected rows, with the rule they broke
-- staging/_quality_reports/run_id=<run>_logistics               rows read / kept / rejected / duplicates
-- curated/inventory/warehouses, stock_movements, shipments      business tables
-- consumption/warehouse_fill, warehouse_fill_hourly, shipments_by_status
-                                                                read by dashboard-service (GET /v1/dashboard/logistics)
-
-Column contract of the consumption tables: docs/lake-logistics-tables.md.
-Times: hours and days are Europe/Paris (rule R1 of docs/kpi-definitions.md); the Spark session runs in UTC.
-"""
-
 import logging
 import os
 from datetime import datetime, timezone
@@ -31,15 +11,14 @@ log = logging.getLogger("logistics-pipeline")
 BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
 ROOT = f"s3a://{BUCKET}"
 BUSINESS_TZ = "Europe/Paris"
-NEAR_FULL = 0.90                     # Logistique: "saturation proche" above 90 %
-HISTORY_DAYS = 31                    # warehouse_fill_hourly keeps the last 31 days
+NEAR_FULL = 0.90
+HISTORY_DAYS = 31
 
 STOCK_TOPIC = "inventory.stock-changed"
 SHIPMENT_TOPIC = "inventory.shipment-status-changed"
 SHIPMENT_STATUSES = ["preparing", "shipped", "delivered"]
 
-# Payloads as published by stock-service (contracts/kafka-events-inventory.md). occurred_at is read as a
-# string and cast afterwards: the cast accepts ISO-8601 with microseconds and an offset ("…123456+00:00").
+# occurred_at lu en texte puis converti : le cast accepte l'ISO 8601 avec microsecondes et décalage.
 STOCK_SCHEMA = StructType([
     StructField("event_id", StringType()), StructField("event_type", StringType()),
     StructField("occurred_at", StringType()), StructField("warehouse_id", IntegerType()),
@@ -54,11 +33,7 @@ SHIPMENT_SCHEMA = StructType([
 ])
 
 
-# --------------------------------------------------------------------------- staging (pure functions)
-
 def parse_events(raw: DataFrame, topic: str, schema: StructType, event_type: str) -> DataFrame:
-    """Events of one topic and one type, parsed from the raw payload. Other event types of the topic
-    (warehouse_snapshot on the stock topic) belong to the real-time job and are left out, not rejected."""
     parsed = (raw.filter(F.col("topic") == topic)
               .select(F.from_json("payload", schema).alias("e"), "partition", "offset")
               .select("e.*", F.col("partition").alias("_partition"), F.col("offset").alias("_offset")))
@@ -67,8 +42,6 @@ def parse_events(raw: DataFrame, topic: str, schema: StructType, event_type: str
 
 
 def check(df: DataFrame, rules: list) -> tuple:
-    """Splits rows into (valid, rejected). rules: [(reason, condition that makes a row INVALID)].
-    A rejected row carries the first rule it breaks in _reject_reason."""
     reason = F.lit(None).cast("string")
     for name, bad in reversed(rules):
         reason = F.when(bad, F.lit(name)).otherwise(reason)
@@ -77,8 +50,8 @@ def check(df: DataFrame, rules: list) -> tuple:
             tagged.filter(F.col("_reject_reason").isNotNull()))
 
 
+# Kafka livre au moins une fois : une ligne par event_id.
 def deduplicate(df: DataFrame) -> DataFrame:
-    """One row per event_id (Kafka delivers at least once): keeps the first copy read from Kafka."""
     first = Window.partitionBy("event_id").orderBy("_partition", "_offset")
     return df.withColumn("_n", F.row_number().over(first)).filter("_n = 1").drop("_n")
 
@@ -111,7 +84,6 @@ def with_known_warehouse(df: DataFrame, warehouses: DataFrame) -> DataFrame:
 
 
 def latest_warehouses(raw: DataFrame) -> DataFrame:
-    """Rows of the latest export only (a warehouse removed from the table disappears)."""
     last = raw.agg(F.max(F.struct("_snapshot_date", "_run_id")).alias("m")).collect()[0]["m"]
     if last is None:
         return raw.limit(0).select(F.lit(None).cast("int").alias("warehouse_id"), F.lit(None).cast("string").alias("name"),
@@ -128,12 +100,7 @@ def warehouse_rules() -> list:
     ]
 
 
-# --------------------------------------------------------------------------- curated (pure functions)
-
 def stock_movements(stock_events: DataFrame) -> DataFrame:
-    """One row per stock change, with the units it adds to or removes from the warehouse.
-    quantity is the product's quantity AFTER the change, so units_change = quantity - previous quantity
-    of the same product in the same warehouse (the first known quantity counts in full)."""
     prev = Window.partitionBy("warehouse_id", "product_id").orderBy("occurred_at", "_partition", "_offset")
     return (stock_events
             .withColumn("units_change", F.col("quantity") - F.coalesce(F.lag("quantity").over(prev), F.lit(0)))
@@ -142,21 +109,16 @@ def stock_movements(stock_events: DataFrame) -> DataFrame:
 
 
 def status_rank():
-    """preparing < shipped < delivered (a Column, built once a Spark session exists)."""
     return F.when(F.col("status") == "preparing", 1).when(F.col("status") == "shipped", 2).otherwise(3)
 
 
 def current_shipments(shipment_events: DataFrame) -> DataFrame:
-    """One row per shipment: its latest status (latest occurred_at; on a tie, the furthest step)."""
     latest = Window.partitionBy("shipment_id").orderBy(F.col("occurred_at").desc(), status_rank().desc())
     return (shipment_events.withColumn("_n", F.row_number().over(latest)).filter("_n = 1")
             .select("shipment_id", "order_id", "warehouse_id", "status", F.col("occurred_at").alias("status_at")))
 
 
-# --------------------------------------------------------------------------- consumption (pure functions)
-
 def warehouse_fill(movements: DataFrame, warehouses: DataFrame) -> DataFrame:
-    """Current fill of each warehouse: sum over products of their latest quantity, divided by capacity."""
     last = Window.partitionBy("warehouse_id", "product_id").orderBy(
         F.col("occurred_at").desc(), F.col("_partition").desc(), F.col("_offset").desc())
     used = (movements.withColumn("_n", F.row_number().over(last)).filter("_n = 1")
@@ -174,14 +136,12 @@ def warehouse_fill(movements: DataFrame, warehouses: DataFrame) -> DataFrame:
 
 
 def warehouse_fill_hourly(movements: DataFrame, warehouses: DataFrame, now: datetime) -> DataFrame:
-    """Fill of each warehouse at the end of every Paris hour, from its first movement to now.
-    An hour without movement keeps the previous hour's value (forward fill). Last HISTORY_DAYS days only."""
     order = Window.partitionBy("warehouse_id").orderBy("occurred_at", "_partition", "_offset") \
                   .rowsBetween(Window.unboundedPreceding, Window.currentRow)
     local_hour = F.date_trunc("hour", F.from_utc_timestamp(F.col("occurred_at"), BUSINESS_TZ))
     running = (movements.withColumn("_used", F.sum("units_change").over(order))
                .withColumn("local_hour", local_hour))
-    # Value at the end of each hour that has movements = running total after its last movement.
+    # Valeur en fin d'heure = cumul après le dernier mouvement de l'heure ; une heure sans mouvement garde la précédente.
     sparse = running.groupBy("warehouse_id", "local_hour").agg(
         F.max_by("_used", F.struct("occurred_at", "_partition", "_offset")).alias("_used"))
 
@@ -201,15 +161,11 @@ def warehouse_fill_hourly(movements: DataFrame, warehouses: DataFrame, now: date
 
 
 def shipments_by_status(shipments: DataFrame) -> DataFrame:
-    """Number of shipments per warehouse and current status (a status with no shipment has no row)."""
     return (shipments.groupBy("warehouse_id", "status").agg(F.count(F.lit(1)).cast("long").alias("shipments"))
             .withColumn("computed_at", F.current_timestamp()))
 
 
-# --------------------------------------------------------------------------- I/O
-
 def create_spark():
-    """Same settings as the other lake jobs (Delta, s3a on MinIO, session in UTC)."""
     from delta import configure_spark_with_delta_pip
     builder = (
         SparkSession.builder.appName("KMarket-Logistics-Pipeline")
@@ -237,11 +193,11 @@ def read_delta(spark, path: str) -> DataFrame:
     return spark.read.format("delta").load(f"{ROOT}/{path}")
 
 
+# Le dossier entier et non un motif : _spark_metadata décide quels fichiers comptent.
 def read_raw_kafka(spark):
-    """The whole raw/kafka folder, so that _spark_metadata decides which files count (never a glob)."""
     try:
         return spark.read.json(f"{ROOT}/raw/kafka")
-    except Exception as e:                                   # nothing ingested yet
+    except Exception as e:
         log.warning("raw/kafka unreadable or empty (is make raw-ingest running?): %s", e)
         return None
 
@@ -259,7 +215,6 @@ def read_raw_warehouses(spark):
 
 
 def stage(spark, df, rules, dataset, run_id, report, dedupe=True):
-    """Checks, deduplicates, writes staging/inventory/<dataset> and its quarantine; fills the report."""
     rows_read = df.count()
     valid, rejected = check(df, rules)
     rows_valid = valid.count()
@@ -293,7 +248,6 @@ def main():
             return
         report = []
 
-        # RAW -> STAGING
         stage(spark, latest_warehouses(raw_wh), warehouse_rules(), "warehouses", run_id, report, dedupe=False)
         warehouses = read_delta(spark, "staging/inventory/warehouses")
         stock = with_known_warehouse(parse_events(raw_kafka, STOCK_TOPIC, STOCK_SCHEMA, "stock_changed"), warehouses)
@@ -304,14 +258,12 @@ def main():
         (spark.createDataFrame(report).write.mode("overwrite")
          .json(f"{ROOT}/staging/_quality_reports/run_id={run_id}_logistics"))
 
-        # STAGING -> CURATED
         write_delta(read_delta(spark, "staging/inventory/warehouses"), "curated/inventory/warehouses")
         write_delta(stock_movements(read_delta(spark, "staging/inventory/stock_events")),
                     "curated/inventory/stock_movements")
         write_delta(current_shipments(read_delta(spark, "staging/inventory/shipment_events")),
                     "curated/inventory/shipments")
 
-        # CURATED -> CONSUMPTION
         wh = read_delta(spark, "curated/inventory/warehouses")
         moves = read_delta(spark, "curated/inventory/stock_movements")
         counts = {

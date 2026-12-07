@@ -1,4 +1,3 @@
-"""Connexion PostgreSQL (rôle dashboard_svc, lecture seule). Une connexion par requête : quelques appels par minute."""
 from contextlib import contextmanager
 
 import psycopg

@@ -1,8 +1,3 @@
-"""Tests d'intégration du service Dashboard (contrat : contracts/dashboard.openapi.yaml).
-
-Prérequis : pile lancée et migration analytics appliquée. Lancement : make test-dashboard.
-Variables : JWT_SECRET (obligatoire), DASHBOARD_URL, DASHBOARD_DIRECT_URL.
-"""
 import os
 import time
 
@@ -58,7 +53,6 @@ def test_panier_moyen_et_alertes_coherents():
 
 
 def test_comparaison_avec_la_veille():
-    """Lake absent (CI, profil « lake » non lancé) : 200 quand même, statut no_history, sans KPI."""
     c = httpx.get(URL, headers=token("analyst"), timeout=10).json()["comparison"]
     assert set(c) == {"status", "until", "history_as_of", "kpis"}
     assert c["status"] in {"ok", "too_early", "no_history"}
@@ -94,7 +88,6 @@ def test_detail_kpi_inconnu_400_et_roles():
 
 @pytest.mark.parametrize("role", ["admin", "analyst", "logistics"])
 def test_logistique_roles_et_forme(role):
-    """Onglet Logistique (état courant du flux, historique du lake) : no_data si ni l'un ni l'autre (jamais 500)."""
     r = httpx.get(LOGISTICS_URL, headers=token(role), timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -113,7 +106,6 @@ def test_logistique_refusee_403(role):
 
 @pytest.mark.parametrize("role", ["admin", "analyst"])
 def test_catalogue_de_donnees(role):
-    """Page « Données » : catalogue du lake ; unavailable sans lake (CI), jamais 500."""
     r = httpx.get(LOGISTICS_URL.replace("/logistics", "/data-catalog"), headers=token(role), timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()

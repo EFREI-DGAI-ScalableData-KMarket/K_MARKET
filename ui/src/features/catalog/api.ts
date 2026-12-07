@@ -33,10 +33,7 @@ export type ProductFilter = {
 
 const SUMMARY = 'product_id name category price_cents status image_url';
 
-/**
- * `type` existe dans Album (AlbumType!), Merch (String!) et Beaute (String) : GraphQL refuse ces
- * champs homonymes de types différents sans alias. On les renomme ici, et toForm() les remet en `type`.
- */
+// `type` existe avec des types différents dans Album, Merch et Beaute : GraphQL impose des alias, toForm() les remet en `type`.
 const FULL = `${SUMMARY} tags description
   attributes {
     __typename
@@ -78,7 +75,6 @@ export function useProduct(productId: number | null) {
   });
 }
 
-/** Produit lu en GraphQL → valeurs du formulaire. */
 export function toForm(p: Product): FormValues {
   const attrs = emptyAttributes(p.category);
   for (const f of ATTRIBUTE_FIELDS[p.category]) {
@@ -131,10 +127,6 @@ export function useSaveProduct() {
   });
 }
 
-/**
- * Supprimer un produit jamais commandé (et son stock). Le service Catalogue demande au service Commandes
- * s'il a déjà été commandé : si oui, erreur CONFLICT, il faut l'archiver.
- */
 export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
@@ -148,7 +140,6 @@ export function useDeleteProduct() {
   });
 }
 
-/** Archiver (on ne supprime pas un produit déjà commandé) ou réactiver. */
 export function useSetStatus() {
   const qc = useQueryClient();
   return useMutation({
@@ -167,7 +158,6 @@ export function useSetStatus() {
   });
 }
 
-/** Plusieurs produits en un appel, dans l'ordre demandé ; les ids inconnus sont ignorés (200 max). */
 export function useProductsByIds(ids: number[]) {
   return useQuery({
     queryKey: ['products', 'byIds', ids],
@@ -181,7 +171,6 @@ export function useProductsByIds(ids: number[]) {
   });
 }
 
-/** Nombre de produits actifs (seul `total` est lu : limit 1). */
 export function useActiveProductCount() {
   return useQuery({
     queryKey: ['products', 'activeCount'],

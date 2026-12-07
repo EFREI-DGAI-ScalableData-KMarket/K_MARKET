@@ -5,7 +5,6 @@ export const categoryLabel = (c: Category) => CATEGORY_LABELS[c];
 
 const LONG_DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' });
 
-/** Valeur d'attribut lisible : booléen, liste, date ; null si vide. */
 export function attributeValue(v: unknown, kind?: string): string | null {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'boolean') return v ? 'Oui' : 'Non';

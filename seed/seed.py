@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Seed KMarket : remplit les bases sources (PostgreSQL + MongoDB) avec un historique réaliste.
-
-Le seed n'écrit QUE dans les sources. Le Data Lake (raw -> staging -> curated -> consumption)
-est alimenté par les pipelines d'ingestion, jamais directement par ce script.
-
-Idempotent : si les bases contiennent déjà des données, il ne fait rien (sauf avec --reset).
-Tous les clients ont un compte auth.users dédié : orders.customers.id = auth.users.id (= JWT sub).
-
-Variables d'environnement (voir .env.example) :
-  PG_DSN, MONGO_URI, MONGO_DB, DEMO_PASSWORD,
-  ORDERS_API_KEY, CATALOG_API_KEY, STREAM_CONSUMER_API_KEY
-"""
 import argparse
 import hashlib
 import json
@@ -132,9 +120,6 @@ SERIAL_TABLES = [
 ]
 
 
-
-# Paramètres
-
 def parse_args():
     p = argparse.ArgumentParser(description="Génère l'historique KMarket (PostgreSQL + MongoDB)")
     p.add_argument("--pg-dsn", default=os.getenv("PG_DSN"),
@@ -167,11 +152,7 @@ def require_env(name):
     return value
 
 
-
-# Petits utilitaires
-
 def psych(price):
-    """Prix psychologique : finit par 90 centimes."""
     return (price // 100) * 100 + 90
 
 
@@ -190,15 +171,10 @@ def sha256(value):
 
 
 def before_now(ts, now, margin_minutes=1):
-    """Plafonne une date à « maintenant » (les dates générées ne doivent pas être dans le futur)."""
     return min(ts, now - timedelta(minutes=margin_minutes))
 
 
-
-# Catalogue (MongoDB)
-
 def build_catalog(n_total, fake, now, showcase):
-    """Retourne (produits, poids de popularité, groupe par produit, groupe en comeback)."""
     groups = GROUPS[:]
     random.shuffle(groups)
     group_w = {g: 1 / (i + 1) for i, g in enumerate(groups)}   # loi de puissance
@@ -304,9 +280,6 @@ def build_catalog(n_total, fake, now, showcase):
     return products, weight, group_of, comeback_group
 
 
-
-# Entrepôts et stock (PostgreSQL inventory)
-
 def build_warehouses(n, fake):
     rows = []
     used = {w[0] for w in WAREHOUSES}
@@ -324,11 +297,6 @@ def build_warehouses(n, fake):
 
 
 def build_stock(products, warehouses, now):
-    """Répartit le stock pour atteindre le taux de remplissage visé de chaque entrepôt.
-
-    Une partie des lignes est fixée (ruptures, stock bas) ; le reste est mis à l'échelle
-    pour que sum(stock) / capacité = taux visé.
-    """
     fixed = {w[0]: [] for w in warehouses}      # (product_id, qty)
     scalable = {w[0]: [] for w in warehouses}   # (product_id, poids)
     wids = [w[0] for w in warehouses]
@@ -355,20 +323,13 @@ def build_stock(products, warehouses, now):
         rows += [(pid, wid, max(6, round(wt / total_w * remainder)), now) for pid, wt in scalable[wid]]
     return rows
 
+# Publié dans Kafka : le job temps réel connaît le remplissage sans appeler GET /warehouses (interdit à service_account).
 def warehouse_snapshot(wid, capacity, used_units, now):
-    """État initial d'un entrepôt, au format des événements de stock-service (_emit).
-
-    Publié dans Kafka par le relais de l'outbox : le job temps réel (volet 4) connaît le remplissage
-    de chaque entrepôt sans appeler GET /warehouses, interdit à service_account par la matrice du sujet.
-    """
     return {"event_id": str(uuid.uuid4()), "event_type": "warehouse_snapshot",
             "occurred_at": now.isoformat(), "warehouse_id": wid,
             "warehouse_used_units": used_units, "warehouse_capacity_units": capacity}
 
 def stock_initial(pid, wid, qty, capacity, used_units, now):
-    """Stock de départ d'un produit dans un entrepôt, au format de stock-service (_emit_stock_changed, reason
-    « initial »). Avec ces événements, le data lake reconstruit le stock de chaque produit à partir de Kafka
-    seul : sans eux, un produit qui n'a jamais bougé n'apparaîtrait dans aucun événement."""
     return {"event_id": str(uuid.uuid4()), "event_type": "stock_changed", "occurred_at": now.isoformat(),
             "warehouse_id": wid, "product_id": pid, "delta": qty, "quantity": qty, "reason": "initial",
             "order_id": None, "warehouse_used_units": used_units, "warehouse_capacity_units": capacity}
@@ -378,17 +339,13 @@ SHIPMENT_PREVIOUS = {"preparing": None, "shipped": "preparing", "delivered": "sh
 
 
 def shipment_state(ship_id, order_id, wid, status, created, shipped, delivered):
-    """Statut courant d'une expédition du seed, au format de stock-service (_emit_shipment), daté de sa
-    dernière étape. Le data lake compte les expéditions par statut à partir de ces événements."""
     return {"event_id": str(uuid.uuid4()), "event_type": "shipment_status_changed",
             "occurred_at": (delivered or shipped or created).isoformat(), "warehouse_id": wid,
             "shipment_id": ship_id, "order_id": order_id, "status": status,
             "previous_status": SHIPMENT_PREVIOUS[status]}
 
-# Commandes, paiements, réservations, livraisons
 
 def status_for_age(age):
-    """Statut cohérent avec l'âge de la commande (décision D2)."""
     if age < timedelta(minutes=10):
         return random.choices(["pending", "stock_reserved", "paid"], weights=[40, 30, 30])[0]
     if age < timedelta(days=1):
@@ -404,7 +361,6 @@ PAID_STATUSES = {"paid", "preparing", "shipped", "delivered"}
 
 
 def iter_orders(args, products, weight, group_of, comeback_group, now, customer_ids):
-    """Produit les commandes dans l'ordre chronologique, sans tout garder en mémoire."""
     price = {p["product_id"]: p["price_cents"] for p in products}
     active = [p["product_id"] for p in products if p["status"] == "active"]
     cum_base = list(accumulate(weight[pid] for pid in active))
@@ -464,7 +420,6 @@ def iter_orders(args, products, weight, group_of, comeback_group, now, customer_
 
 
 def expand_order(o, stock_wh, all_wids, now, item_id, res_id, pay_id, ship_id):
-    """Lignes PostgreSQL d'une commande : order, items, payment, reservations, shipment."""
     ts, status = o["created_at"], o["status"]
     idem_keys = []
     items, reservations, payments, shipments = [], [], [], []
@@ -512,16 +467,7 @@ def expand_order(o, stock_wh, all_wids, now, item_id, res_id, pay_id, ship_id):
     return order_row, items, payments, reservations, shipments,idem_keys, item_id, res_id, pay_id, ship_id
 
 
-
-# Comptes internes (auth)
-
 def build_auth(args, fake, now, demo_password, role_id, customer_profiles):
-    """Crée un compte Auth par client, avec customers.id == auth.users.id (= JWT sub).
-
-    customer_profiles : [(ancien_cid_temporaire, nom, email, created_at), ...].
-    Les trois premiers profils sont des clients de démo aux emails prédéfinis.
-    Tous les clients obtiennent le rôle customer et le même mot de passe de DÉMO.
-    """
     user_rows, user_role_rows = [], []
     # Tous les comptes de démonstration partagent le même mot de passe :
     # un unique hash bcrypt suffit pour les données synthétiques et évite
@@ -556,22 +502,17 @@ def build_auth(args, fake, now, demo_password, role_id, customer_profiles):
     return user_rows, user_role_rows, api_key_rows, customer_rows
 
 
-
-# Écriture
-
 def already_seeded(cur, catalog):
     cur.execute("SELECT EXISTS (SELECT 1 FROM orders.customers)")
     return cur.fetchone()[0] or catalog.estimated_document_count() > 0
 
 
 def sync_sequences(cur):
-    """Les ids ont été insérés explicitement : on recale les séquences sur MAX(id)."""
     for table in SERIAL_TABLES:
         cur.execute(f"SELECT setval(pg_get_serial_sequence(%s, 'id'), COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) "
                     f"FROM {table}", (table,))
 
 def connect_pg(dsn, retries=10, delay=3):
-    """Connexion PostgreSQL avec retry (le serveur ou le réseau Docker peuvent être lents)."""
     for attempt in range(1, retries + 1):
         try:
             return psycopg2.connect(dsn, connect_timeout=5)
@@ -603,7 +544,6 @@ def main():
                 return
         conn.rollback()
 
-        # ----- Génération du référentiel -----
         products, weight, group_of, comeback_group = build_catalog(args.products, fake, now, showcase)
         warehouses = build_warehouses(args.warehouses, fake)
         stock_rows = build_stock(products, warehouses, now)
@@ -729,7 +669,6 @@ def main():
         conn.close()
         mongo.close()
 
-    # ----- Résumé -----
     by_cat = {}
     for p in products:
         by_cat[p["category"]] = by_cat.get(p["category"], 0) + 1

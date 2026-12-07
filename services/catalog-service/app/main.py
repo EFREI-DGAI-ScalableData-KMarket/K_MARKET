@@ -16,16 +16,13 @@ from app.services.images import product_svg
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("catalog-service")
 
-# Scheduler for batch export
 scheduler = BackgroundScheduler(timezone="UTC")
 
-# Même métrique que les autres services (page « Données », alerte TaskLate) : heure de la dernière réussite.
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
 
 def run_catalog_export():
-    """Background job to export catalog to MinIO."""
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() != "true":
         return
     
@@ -40,8 +37,6 @@ def run_catalog_export():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup/shutdown lifecycle."""
-    # Start scheduler if export is enabled
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() == "true":
         cron_expr = os.getenv("BATCH_EXPORT_CRON", "0 2 * * *")  # chaque nuit à 2 h UTC
         try:
@@ -66,7 +61,6 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Shutdown
     if scheduler.running:
         scheduler.shutdown(wait=False)
         log.info("Catalog export scheduler stopped")
@@ -82,7 +76,6 @@ def health():
 
 @app.get("/v1/catalog/images/{product_id}.svg", include_in_schema=False)
 def product_image(product_id: int):
-    """Visuel du produit, public (une balise <img> n'envoie pas de jeton)."""
     doc = service().get_product(product_id)
     if doc is None:
         raise HTTPException(404, "Produit introuvable")

@@ -1,28 +1,9 @@
-"""
-Curated to Consumption Pipeline
-
-Reads curated Delta tables and calculates historical KPIs for the Consumption zone.
-
-Consumption tables:
-- sales_daily: Daily sales KPIs
-- sales_hourly: Hourly sales KPIs (for comparison with real-time)
-- top_products: Top selling products
-- sales_by_category: Revenue by product category
-
-Business rules:
-- sales_daily / sales_hourly: rules R1–R4 of docs/kpi-definitions.md, shared with the real-time job
-  (Europe/Paris, hour of order creation, paid = paid|preparing|shipped|delivered, amount = total_cents)
-- top_products / sales_by_category: historical unit_price_cents from order_items
-- No double-counting across runs (idempotent: each table is fully recomputed, overwrite)
-"""
-
 import json
 import os
 import logging
 from datetime import datetime, timezone
 
 from pyspark.sql import SparkSession, functions as F
-from pyspark.sql.types import StructType, StructField, StringType, LongType, IntegerType, TimestampType
 from delta import configure_spark_with_delta_pip
 
 logging.basicConfig(level=logging.INFO)
@@ -38,7 +19,6 @@ BUSINESS_TZ = "Europe/Paris"
 
 
 def create_spark():
-    """Create Spark session with Delta Lake and S3A support."""
     builder = (
         SparkSession.builder
         .appName("KMarket-Curated-To-Consumption")
@@ -65,7 +45,6 @@ def create_spark():
 
 
 def read_curated(spark, table):
-    """Read a curated Delta table."""
     path = f"{ROOT}/curated/{table}"
     try:
         return spark.read.format("delta").load(path)
@@ -74,21 +53,13 @@ def read_curated(spark, table):
         return None
 
 
-# Règles communes avec le temps réel (docs/kpi-definitions.md) : sans elles, l'écart avec la veille
-# affiché par dashboard-service comparerait deux définitions différentes.
-#   R1 fuseau Europe/Paris ; R2 heure de CRÉATION de la commande ; R3 statuts payés ci-dessous
-#   (une commande payée puis annulée est « cancelled » : elle ne compte plus) ; R4 montant = total_cents.
+# Mêmes règles que le temps réel : R1 heure de Paris, R2 heure de création, R3 statuts payés ci-dessous
+# (payée puis annulée = cancelled, ne compte plus), R4 montant = total_cents.
 PAID_STATUSES = ["paid", "preparing", "shipped", "delivered"]
 
 
+# Pas de panier moyen par heure : dashboard-service le calcule à partir des sommes.
 def hourly_kpis(orders_df):
-    """KPI par heure locale de Paris : une ligne par (day, hour) qui a au moins une commande.
-
-    Colonnes du contrat consumption/sales_hourly (docs/kpi-definitions.md) : day, hour, orders,
-    orders_paid, revenue_cents, payments_failed, computed_at. Pas de panier moyen par heure :
-    dashboard-service le calcule à partir des sommes (une moyenne de moyennes serait fausse).
-    La session Spark est en UTC (create_spark) : from_utc_timestamp donne donc l'heure de Paris.
-    """
     paid = F.col("status").isin(PAID_STATUSES)
     return (
         orders_df
@@ -105,8 +76,6 @@ def hourly_kpis(orders_df):
 
 
 def daily_kpis(orders_df):
-    """Mêmes règles, par jour de Paris, plus les clients distincts et le panier moyen du jour
-    (calculé à partir des sommes du jour)."""
     paid = F.col("status").isin(PAID_STATUSES)
     return (
         orders_df
@@ -129,7 +98,6 @@ def daily_kpis(orders_df):
 
 
 def calculate_sales_daily(spark, orders_df, items_df):
-    """consumption/sales_daily : KPI par jour (règles R1 à R4)."""
     if orders_df is None:
         log.warning("Missing data for sales_daily")
         return None
@@ -141,12 +109,8 @@ def calculate_sales_daily(spark, orders_df, items_df):
     return count
 
 
+# Overwrite : un rejeu ne crée pas de doublon, et chaque passage crée une version Delta.
 def calculate_sales_hourly(spark, orders_df, items_df):
-    """consumption/sales_hourly : KPI par heure (règles R1 à R4), lu par dashboard-service pour la veille.
-
-    Recalculé en entier à chaque passage (overwrite) : un rejeu ne crée pas de doublon, et chaque
-    passage crée une version Delta (time travel).
-    """
     if orders_df is None:
         log.warning("Missing data for sales_hourly")
         return None
@@ -159,11 +123,6 @@ def calculate_sales_hourly(spark, orders_df, items_df):
 
 
 def calculate_top_products(spark, items_df, products_df):
-    """
-    Calculate top selling products.
-    
-    Metrics: quantity sold, revenue, number of orders
-    """
     if items_df is None:
         log.warning("Missing data for top_products")
         return None
@@ -179,7 +138,6 @@ def calculate_top_products(spark, items_df, products_df):
         )
     )
 
-    # Enrich with current product data if available
     if products_df is not None:
         product_stats = product_stats.join(
             products_df.select("product_id", "category", "status"),
@@ -200,16 +158,10 @@ def calculate_top_products(spark, items_df, products_df):
 
 
 def calculate_sales_by_category(spark, items_df, products_df):
-    """
-    Calculate sales by product category.
-    
-    Daily breakdown by category.
-    """
     if items_df is None or products_df is None:
         log.warning("Missing data for sales_by_category")
         return None
 
-    # Join items with product categories
     items_with_category = items_df.join(
         products_df.select("product_id", "category"),
         "product_id",
@@ -240,7 +192,6 @@ def calculate_sales_by_category(spark, items_df, products_df):
 
 
 def write_consumption_report(spark, run_id, counts):
-    """Write consumption processing report."""
     report_path = f"{ROOT}/consumption/_reports/run_id={run_id}"
     
     report = {
@@ -265,20 +216,17 @@ def main():
     log.info("Starting Curated to Consumption: run_id=%s", run_id)
 
     try:
-        # Read curated data
         orders_df = read_curated(spark, "orders")
         items_df = read_curated(spark, "order_items")
         products_df = read_curated(spark, "products")
 
         counts = {}
 
-        # Calculate KPIs
         counts["sales_daily"] = calculate_sales_daily(spark, orders_df, items_df)
         counts["sales_hourly"] = calculate_sales_hourly(spark, orders_df, items_df)
         counts["top_products"] = calculate_top_products(spark, items_df, products_df)
         counts["sales_by_category"] = calculate_sales_by_category(spark, items_df, products_df)
 
-        # Write report
         write_consumption_report(spark, run_id, counts)
 
         log.info("Curated to Consumption completed successfully")

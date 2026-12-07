@@ -1,16 +1,9 @@
-"""
-Data Catalog
-
-Creates and maintains a lightweight metadata catalog for the Data Lake.
-Tracks dataset information, schema, ownership, and versioning.
-"""
-
 import os
 import logging
 from datetime import datetime, timezone
 
-from pyspark.sql import SparkSession, functions as F
-from pyspark.sql.types import StructType, StructField, StringType, LongType, IntegerType, TimestampType
+from pyspark.sql import SparkSession
+from pyspark.sql.types import StructType, StructField, StringType, LongType, TimestampType
 from delta import configure_spark_with_delta_pip, DeltaTable
 
 logging.basicConfig(level=logging.INFO)
@@ -26,7 +19,6 @@ CATALOG_PATH = f"{ROOT}/metadata/data_catalog"
 
 
 def create_spark():
-    """Create Spark session with Delta Lake and S3A support."""
     builder = (
         SparkSession.builder
         .appName("KMarket-Data-Catalog")
@@ -85,7 +77,6 @@ CATALOG_ENTRIES = [
              "Changements de statut des expéditions, une ligne JSON par événement", "none"),
         ]
     ],
-    # Staging zone
     {
         "dataset_name": "orders",
         "zone": "staging",
@@ -126,7 +117,6 @@ CATALOG_ENTRIES = [
         "description": "Product catalog from MongoDB",
         "pii_fields": "none",
     },
-    # Curated zone
     {
         "dataset_name": "orders",
         "zone": "curated",
@@ -167,7 +157,6 @@ CATALOG_ENTRIES = [
         "description": "Product dimension table",
         "pii_fields": "none",
     },
-    # Consumption zone
     {
         "dataset_name": "sales_daily",
         "zone": "consumption",
@@ -208,7 +197,6 @@ CATALOG_ENTRIES = [
         "description": "Sales breakdown by product category",
         "pii_fields": "none",
     },
-    # Logistics (logistics_pipeline.py)
     {
         "dataset_name": "warehouses",
         "zone": "staging",
@@ -303,7 +291,6 @@ CATALOG_ENTRIES = [
 
 
 def get_raw_metadata(spark, path: str) -> dict:
-    """Dossier raw (JSON) : nombre de fichiers de données et date du plus récent, lus par la liste des objets."""
     jvm = spark.sparkContext._jvm
     hpath = jvm.org.apache.hadoop.fs.Path(f"{ROOT}/{path}")
     try:
@@ -326,20 +313,16 @@ def get_raw_metadata(spark, path: str) -> dict:
 
 
 def get_table_metadata(spark, path: str) -> dict:
-    """Get metadata for a Delta table."""
     full_path = f"{ROOT}/{path}"
     
     try:
         dt = DeltaTable.forPath(spark, full_path)
         df = spark.read.format("delta").load(full_path)
         
-        # Get schema as JSON string
         schema_json = df.schema.json()
         
-        # Get row count
         row_count = df.count()
         
-        # Get version from history
         history = dt.history(1)
         version = history.select("version").first()[0]
         last_updated = history.select("timestamp").first()[0]
@@ -370,7 +353,6 @@ CATALOG_SCHEMA = StructType(
 
 
 def build_catalog(spark):
-    """Build the data catalog with current metadata."""
     catalog_rows = []
     
     for entry in CATALOG_ENTRIES:
@@ -392,7 +374,6 @@ def build_catalog(spark):
     catalog_df = spark.createDataFrame([tuple(r.get(f.name) for f in CATALOG_SCHEMA.fields) for r in catalog_rows],
                                        CATALOG_SCHEMA)
     
-    # Write as Delta table
     (
         catalog_df.write
         .format("delta")
@@ -407,7 +388,6 @@ def build_catalog(spark):
 
 
 def show_catalog(spark):
-    """Display the data catalog."""
     try:
         catalog = spark.read.format("delta").load(CATALOG_PATH)
         
@@ -438,7 +418,7 @@ def main():
 
     try:
         log.info("Building data catalog...")
-        catalog = build_catalog(spark)
+        build_catalog(spark)
         
         log.info("Displaying catalog...")
         show_catalog(spark)

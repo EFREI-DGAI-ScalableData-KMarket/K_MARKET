@@ -1,14 +1,3 @@
-"""Tests d'intégration du service Catalogue (contrat : contracts/catalog.graphql).
-
-Prérequis : pile lancée (`make up`) et seed terminé. Lancement : `make test-catalog`.
-Les appels passent par la gateway ; seul /health est appelé en direct (non routé par Traefik).
-Traces laissées : quelques produits de test (tag "pytest"), archivés en fin de test.
-
-Variables : JWT_SECRET (obligatoire), CATALOG_URL, CATALOG_DIRECT_URL.
-
-Accès (D8) : lecture publique (visiteur sans jeton ou customer : produits actifs seulement), écriture
-réservée à admin et catalog_manager ; un jeton fourni doit toujours être valide.
-"""
 import os
 import time
 import uuid
@@ -92,21 +81,18 @@ def page(f=None, limit=50, offset=0, headers=MANAGER) -> dict:
 
 @pytest.fixture
 def created():
-    """Produits créés pendant un test : archivés à la fin pour ne pas polluer le catalogue actif."""
     ids = []
     yield ids
     for pid in ids:
         gql("mutation($id: Int!) { archiveProduct(product_id: $id) { status } }", {"id": pid})
 
 
-#  santé et sécurité
 def test_health():
     r = httpx.get(f"{DIRECT}/health", timeout=5)
     assert r.status_code == 200 and r.json() == {"status": "ok", "version": "v1"}
 
 
 def test_lecture_publique_sans_jeton():
-    """Le catalogue se consulte sans connexion ; un visiteur ne voit que les produits actifs."""
     p = page(limit=200, headers=ANONYMOUS)
     assert p["total"] > 0 and all(i["status"] == "active" for i in p["items"])
     assert ok(gql("{ product(product_id: 1) { product_id } }", headers=ANONYMOUS))["product"]["product_id"] == 1
@@ -136,9 +122,6 @@ def test_visiteur_et_client_ne_voient_pas_les_archives(headers, created):
 
 
 def test_jeton_expire_ou_mal_signe():
-    """Même en lecture publique, un jeton fourni doit être valide.
-    Depuis le ForwardAuth (D8, mode optional), c'est la gateway qui refuse : HTTP 401 au format Error,
-    et non plus une erreur GraphQL dans une réponse 200."""
     expired = token("admin", expires_in=-10)
     bad = {"Authorization": "Bearer " + jwt.encode({"roles": ["admin"], "exp": int(time.time()) + 60},
                                                    "mauvais-secret-de-test-assez-long", algorithm="HS256")}
@@ -155,9 +138,7 @@ def test_lecture_tous_roles_ecriture_reservee():
     assert_error(gql("mutation { archiveProduct(product_id: 1) { status } }", headers=SERVICE), "FORBIDDEN")
 
 
-#  lecture
 def test_tout_le_catalogue_respecte_le_schema():
-    """Chaque document MongoDB se lit avec les types GraphQL (enums, union, champs obligatoires)."""
     seen, offset = 0, 0
     while True:
         p = page(limit=200, offset=offset)
@@ -216,7 +197,6 @@ def test_drama_support_codes():
     assert supports <= {"DVD", "Blu_ray", "Coffret", "Artbook"}
 
 
-#  écriture
 def test_cycle_creation_modification_archivage(created):
     product = ok(gql(CREATE, {"input": livre_input()}))["createProduct"]
     created.append(pid := product["product_id"])
@@ -263,7 +243,6 @@ def test_erreurs_de_saisie():
 
 
 def test_stock_initial_refuse_le_produit_est_supprime():
-    """Compensation : si POST /stock échoue (ici entrepôt inexistant, ou auth-api absente), pas de produit orphelin."""
     before = page(limit=1)["total"]
     body = gql(CREATE, {"input": livre_input(), "stock": {"warehouse_id": 999999, "quantity": 10}})
     assert body.get("errors") and body["errors"][0]["extensions"]["code"] in {"NOT_FOUND", "UPSTREAM_ERROR"}
@@ -273,7 +252,6 @@ DELETE = "mutation($id: Int!) { deleteProduct(product_id: $id) }"
 
 
 def orders_disponible() -> bool:
-    """deleteProduct interroge le service Commandes : absent en CI (pile réduite), les tests concernés sont ignorés."""
     try:
         return httpx.get(f"{URL.rsplit('/catalog', 1)[0]}/orders/products/1/ordered", headers=token("admin"), timeout=5).status_code == 200
     except httpx.HTTPError:
@@ -297,7 +275,6 @@ def test_delete_product_jamais_commande(created):
 
 @pytest.mark.skipif(not orders_disponible(), reason="service Commandes non lancé")
 def test_delete_product_deja_commande_refuse():
-    """Le seed crée des commandes sur les produits du catalogue : on en cherche un déjà commandé."""
     admin = token("admin")
     base = URL.rsplit("/catalog", 1)[0]
     ordered = next((pid for pid in range(1, 51)

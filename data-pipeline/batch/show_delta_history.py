@@ -1,10 +1,3 @@
-"""
-Delta Lake Time Travel Demonstration
-
-Shows Delta table history and demonstrates reading previous versions.
-This script can be run standalone to demonstrate Delta Lake capabilities.
-"""
-
 import os
 import logging
 
@@ -23,7 +16,6 @@ ROOT = f"s3a://{BUCKET}"
 
 
 def create_spark():
-    """Create Spark session with Delta Lake and S3A support."""
     builder = (
         SparkSession.builder
         .appName("KMarket-Delta-History")
@@ -48,7 +40,6 @@ def create_spark():
 
 
 def show_table_history(spark, table_path: str, table_name: str):
-    """Show history for a Delta table."""
     print(f"\n{'='*60}")
     print(f"Delta Lake History: {table_name}")
     print(f"Path: {table_path}")
@@ -57,7 +48,6 @@ def show_table_history(spark, table_path: str, table_name: str):
     try:
         dt = DeltaTable.forPath(spark, table_path)
         
-        # Show history
         history = dt.history()
         print("\nVersion History:")
         history.select(
@@ -68,15 +58,12 @@ def show_table_history(spark, table_path: str, table_name: str):
             "operationMetrics"
         ).show(truncate=False)
         
-        # Get current version
         current_version = history.select("version").first()[0]
         print(f"\nCurrent version: {current_version}")
         
-        # Show current data sample
         print("\nCurrent data sample:")
         spark.read.format("delta").load(table_path).show(5, truncate=False)
         
-        # If there are previous versions, demonstrate time travel
         if current_version > 0:
             print(f"\n--- TIME TRAVEL DEMO ---")
             print(f"Reading version 0 (first version):")

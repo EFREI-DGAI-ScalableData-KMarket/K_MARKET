@@ -1,20 +1,3 @@
-"""
-Raw to Staging Pipeline
-
-Reads Raw JSONL data from MinIO, validates, deduplicates, pseudonymizes PII,
-and writes clean Delta Lake tables to the Staging zone.
-
-Processes:
-- orders (from orders service)
-- order_items (from orders service)
-- customers (from orders service) - email is pseudonymized
-- products (from catalog service)
-
-Requirements:
-- PSEUDONYMIZATION_SECRET environment variable for HMAC-based email hashing
-- Delta Lake compatible Spark configuration
-"""
-
 import hashlib
 import hmac
 import os
@@ -28,7 +11,6 @@ from delta import configure_spark_with_delta_pip
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("raw-to-staging")
 
-# Configuration
 BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
 ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
 ACCESS_KEY = os.environ["MINIO_ACCESS_KEY"]
@@ -41,7 +23,6 @@ ROOT = f"s3a://{BUCKET}"
 
 
 def create_spark():
-    """Create Spark session with Delta Lake and S3A support."""
     builder = (
         SparkSession.builder
         .appName("KMarket-Raw-To-Staging")
@@ -66,15 +47,8 @@ def create_spark():
     return configure_spark_with_delta_pip(builder).getOrCreate()
 
 
+# HMAC-SHA256 avec une clé hors du dépôt : même email, même valeur, sans retour possible à l'email.
 def pseudonymize_email(email: str) -> str:
-    """
-    Deterministic pseudonymization using HMAC-SHA256.
-    
-    Returns a stable hash that:
-    - Cannot be reversed to the original email
-    - Is consistent across runs (same email -> same hash)
-    - Uses a secret key stored outside the codebase
-    """
     if not email:
         return None
     
@@ -90,7 +64,6 @@ pseudonymize_udf = None
 
 
 def get_pseudonymize_udf(spark):
-    """Get or create the pseudonymization UDF."""
     global pseudonymize_udf
     if pseudonymize_udf is None:
         pseudonymize_udf = F.udf(pseudonymize_email, StringType())
@@ -98,7 +71,6 @@ def get_pseudonymize_udf(spark):
 
 
 def read_raw_orders_data(spark, dataset):
-    """Read raw data from orders service exports."""
     path = f"{ROOT}/raw/orders/{dataset}"
     
     try:
@@ -121,7 +93,6 @@ def read_raw_orders_data(spark, dataset):
 
 
 def read_raw_catalog_data(spark, dataset):
-    """Read raw data from catalog service exports."""
     path = f"{ROOT}/raw/catalog/{dataset}"
     
     try:
@@ -144,14 +115,12 @@ def read_raw_catalog_data(spark, dataset):
 
 
 def check_columns(df, required, dataset):
-    """Verify required columns exist."""
     missing = set(required) - set(df.columns)
     if missing:
         raise ValueError(f"{dataset}: missing columns {sorted(missing)}")
 
 
 def validate_orders(df):
-    """Validate orders dataset."""
     required = ["id", "customer_id", "status", "total_cents"]
     check_columns(df, required, "orders")
 
@@ -166,7 +135,6 @@ def validate_orders(df):
 
 
 def validate_order_items(df):
-    """Validate order_items dataset."""
     required = ["order_id", "product_id", "quantity"]
     check_columns(df, required, "order_items")
 
@@ -190,7 +158,6 @@ def validate_order_items(df):
 
 
 def validate_customers(df):
-    """Validate customers dataset."""
     required = ["id", "name", "email"]
     check_columns(df, required, "customers")
 
@@ -203,7 +170,6 @@ def validate_customers(df):
 
 
 def validate_products(df):
-    """Validate products dataset."""
     required = ["product_id", "name", "category", "price_cents", "status"]
     check_columns(df, required, "products")
 
@@ -219,13 +185,11 @@ def validate_products(df):
 
 
 def transform_customers(spark, df):
-    """Transform customers data: pseudonymize email addresses."""
     pseudo_udf = get_pseudonymize_udf(spark)
     return df.withColumn("email_pseudonym", pseudo_udf(F.col("email"))).drop("email")
 
 
 def process_dataset(spark, df, dataset, source, run_id, validator, transform=None):
-    """Process a dataset: validate, transform, deduplicate, and write."""
     condition, keys = validator(df)
 
     rejected = (
@@ -266,7 +230,6 @@ def process_dataset(spark, df, dataset, source, run_id, validator, transform=Non
 
 
 def write_quality_report(spark, run_id, results):
-    """Write data quality report for the pipeline run."""
     report_path = f"{ROOT}/staging/_quality_reports/run_id={run_id}"
     
     rows = []

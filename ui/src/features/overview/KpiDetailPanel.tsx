@@ -5,18 +5,8 @@ import { cumulative, DEFINITIONS, endOnLiveValue, formatKpi, hourlyBasket, type 
 
 type Hour = KpiDetail['hours'][number];
 
-/** Section du bas de page qui liste les produits en rupture (OverviewPage, LowStock). */
 export const LOW_STOCK_ID = 'stocks-bas';
 
-/**
- * Panneau ouvert au clic sur une carte : ce que mesure le chiffre, puis un graphique adapté à sa nature.
- * - Commandes : barres par heure (on voit les pics d'activité).
- * - Chiffre d'affaires : courbe cumulée depuis minuit, qui finit sur le chiffre de la carte.
- * - Panier moyen : le panier de chaque heure en barres, la moyenne du jour en ligne (une moyenne ne s'additionne pas).
- * - Taux de rupture : un état sans historique ; les produits sont déjà listés en bas de page, on y renvoie.
- * Partout : aujourd'hui en couleur, hier en gris clair.
- * live : les chiffres de la carte (même requête, rafraîchie toutes les 10 s), pour que le panneau finisse dessus.
- */
 export function KpiDetailPanel({ card, live, onClose }: { card: CardId; live?: DashboardSummary['today']; onClose: () => void }) {
   const def = DEFINITIONS[card];
 
@@ -68,10 +58,6 @@ function KpiChart({ card, live }: { card: Exclude<CardId, 'stockout'>; live?: Da
   );
 }
 
-/**
- * Heure sous une barre. Hauteur fixe, même quand elle est masquée : sinon les barres des heures sans
- * étiquette descendent plus bas que les autres. Toutes les heures sur écran large, une sur trois en dessous.
- */
 function HourLabel({ hour }: { hour: number }) {
   return (
     <span className={`block h-[14px] shrink-0 text-center text-[10.5px] leading-[14px] text-muted tabular-nums ${hour % 3 ? 'invisible md:visible' : ''}`}>
@@ -99,7 +85,6 @@ const describe = (kpi: KpiName, hours: Hour[]) =>
     .map((h) => `${h.hour} h : aujourd'hui ${formatKpi(kpi, h.today)}, hier ${formatKpi(kpi, h.yesterday)}`)
     .join(' ; ');
 
-/** 24 heures locales : barre pleine = aujourd'hui, barre claire = hier. Une heure à venir n'a pas de barre aujourd'hui. */
 function HoursChart({ kpi, hours }: { kpi: KpiName; hours: { hour: number; today: number | null; yesterday: number | null }[] }) {
   const max = Math.max(1, ...hours.flatMap((h) => [h.today ?? 0, h.yesterday ?? 0]));
   const label = describe(kpi, hours);
@@ -129,10 +114,6 @@ function HoursChart({ kpi, hours }: { kpi: KpiName; hours: { hour: number; today
 const W = 720;
 const H = 180;
 
-/**
- * Courbes sur 24 heures locales : aujourd'hui (jusqu'à l'heure en cours, point final marqué) et hier.
- * L'axe vertical part de 0 ; l'info-bulle de chaque heure donne les deux valeurs.
- */
 function LineChart({ kpi, hours, label }: { kpi: KpiName; hours: Hour[]; label: string }) {
   const max = Math.max(1, ...hours.flatMap((h) => [h.today ?? 0, h.yesterday ?? 0]));
   const x = (hour: number) => (hour / 23) * W;
@@ -179,10 +160,6 @@ function LineChart({ kpi, hours, label }: { kpi: KpiName; hours: Hour[]; label: 
   );
 }
 
-/**
- * Panier moyen heure par heure : barres = panier de l'heure (aujourd'hui, hier), ligne = moyenne depuis minuit
- * (le chiffre de la carte). Une heure sans commande payée n'a pas de barre : il n'y a pas de panier à montrer.
- */
 function BasketChart({ hours, average }: { hours: BasketHour[]; average: number | null }) {
   const max = Math.max(1, average ?? 0, ...hours.flatMap((h) => [h.today ?? 0, h.yesterday ?? 0])) * 1.1;
   const orders = (n: number | null) => (n ? ` (${n} commande${n > 1 ? 's' : ''})` : '');
@@ -203,7 +180,6 @@ function BasketChart({ hours, average }: { hours: BasketHour[]; average: number 
       </div>
       <div role="img" aria-label={describe('average_basket_cents', hours)} className="relative flex h-48 items-end gap-1 overflow-x-auto">
         {average !== null && (
-          // Zone des barres (hauteur moins les 18 px des heures) : la ligne y est placée comme une barre.
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[calc(100%-18px)]">
             <div className="absolute inset-x-0 border-t-2 border-dashed border-ink" style={{ bottom: `${(average / max) * 100}%` }} />
           </div>
@@ -223,7 +199,6 @@ function BasketChart({ hours, average }: { hours: BasketHour[]; average: number 
   );
 }
 
-/** Taux de rupture : les produits concernés sont déjà dans « Ruptures et stocks bas » ; on y descend au lieu de les répéter. */
 function GoToLowStock() {
   return (
     <div className="flex flex-wrap items-center gap-3">

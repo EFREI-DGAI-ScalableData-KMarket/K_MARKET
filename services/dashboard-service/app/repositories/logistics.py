@@ -1,6 +1,3 @@
-"""Onglet Logistique : état courant lu dans le flux (Postgres), historique lu dans le lake
-(voir app/logistics.py). Les deux tables du lake sont lues en parallèle : chacune demande plusieurs allers-retours
-à MinIO (journal Delta puis fichiers Parquet)."""
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -20,7 +17,6 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lake")
 
 
 def _live_fill() -> list[dict] | None:
-    """État courant écrit par le job temps réel ; None si Postgres ne répond pas (l'onglet se rabat sur le lake)."""
     try:
         with connect() as conn:
             return conn.execute(LIVE_FILL).fetchall()

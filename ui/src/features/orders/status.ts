@@ -1,7 +1,6 @@
 import type { Tone } from '../../ui/ui';
 import type { OrderStatus } from './api';
 
-/** Une couleur par étape : à faire (plein), en cours, en route, terminé, échec. */
 export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: Tone }> = {
   pending: { label: 'En attente', tone: 'neutral' },
   stock_reserved: { label: 'Stock réservé', tone: 'neutral' },
@@ -14,7 +13,6 @@ export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: Tone }> = 
   rejected: { label: 'Refusée (stock)', tone: 'bad' }
 };
 
-/** Pastille de couleur (compteurs) assortie au ton du badge. */
 export const TONE_DOT: Record<Tone, string> = {
   ok: 'bg-ok',
   warn: 'bg-warn',
@@ -24,12 +22,7 @@ export const TONE_DOT: Record<Tone, string> = {
   accent: 'bg-accent',
 };
 
-/**
- * Transitions autorisées, reprises de OrderStatus.java (orders-service) : le service renvoie 409 pour les autres.
- * Miroir pour l'affichage seulement ; si le service change, mettre à jour ici.
- * preparing → shipped → delivered n'est pas un bouton du back-office : la commande suit son expédition
- * (onglet Logistique), et PATCH /orders refuse shipped et delivered.
- */
+// Miroir de OrderStatus.java pour l'affichage ; le service renvoie 409 pour les autres transitions.
 const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ['stock_reserved', 'payment_failed', 'cancelled', 'rejected'],
   stock_reserved: ['paid', 'payment_failed', 'cancelled'],
@@ -46,7 +39,6 @@ export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
   return ALLOWED[from]?.includes(to) ?? false;
 }
 
-/** Étapes après le paiement, pour la frise du détail. */
 export const STEPS = [
   { status: 'paid', label: 'Payée' },
   { status: 'preparing', label: 'Préparation' },
@@ -54,7 +46,6 @@ export const STEPS = [
   { status: 'delivered', label: 'Livrée' },
 ] as const;
 
-/** Rang dans la frise : -1 avant le paiement ; null pour une fin sans suite (refus, annulation). */
 export function stepIndex(status: OrderStatus): number | null {
   if (status === 'payment_failed' || status === 'rejected' || status === 'cancelled') return null;
   return STEPS.findIndex((s) => s.status === status);

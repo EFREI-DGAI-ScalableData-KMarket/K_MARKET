@@ -1,10 +1,3 @@
-"""Test de bout en bout du pipeline du lake, sans MinIO ni Delta : Delta est remplacé par Parquet et
-MinIO par un dossier temporaire. Enchaîne raw_to_staging, staging_to_curated, curated_to_consumption et
-logistics_pipeline sur un petit jeu de données, puis vérifie les tables de consumption.
-Il attrape les erreurs d'exécution (colonne absente, fonction inexistante…) avant le cluster.
-
-Lancement : make test-spark (dans spark-master), ou python3 data-pipeline/tests/test_pipeline_end_to_end.py.
-"""
 import json, os, shutil, sys, tempfile
 from datetime import datetime, timedelta, timezone
 os.environ.update(MINIO_ACCESS_KEY="x", MINIO_SECRET_KEY="x", PSEUDONYMIZATION_SECRET="secret-test")

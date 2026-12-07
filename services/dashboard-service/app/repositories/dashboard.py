@@ -1,7 +1,3 @@
-"""Vue d'ensemble : aujourd'hui depuis le schéma analytics (job Spark temps réel), hier depuis le lake.
-
-Règles des KPI, communes aux deux sources : docs/kpi-definitions.md.
-"""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,7 +12,7 @@ DAY_START = "(date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 
 
 TODAY = f"""
 SELECT COALESCE(SUM(orders_placed), 0)::bigint   AS orders,
-       -- Net des commandes payées puis annulées (remboursées) : docs/kpi-definitions.md, règle R3
+       -- Net des commandes payées puis annulées (remboursées) (règle R3)
        COALESCE(SUM(orders_paid - orders_refunded), 0)::bigint    AS orders_paid,
        COALESCE(SUM(revenue_cents - refunded_cents), 0)::bigint   AS revenue_cents,
        COALESCE(SUM(payments_failed), 0)::bigint AS payments_failed
@@ -88,7 +84,6 @@ def _history_as_of(yesterday: dict | None):
 
 
 def _comparison(today_by_hour: dict, now: datetime) -> dict:
-    """Écart avec la veille sur les heures pleines terminées (R5)."""
     if now.hour == 0:
         return {"status": "too_early", "until": None, "history_as_of": None, "kpis": None}
     yesterday = lake.sales_hourly((now - timedelta(days=1)).date())
@@ -117,7 +112,6 @@ def summary() -> dict:
 
 
 def kpi_detail(name: str) -> dict:
-    """Un KPI heure par heure, aujourd'hui (flux) et hier (lake), heures locales."""
     now = datetime.now(PARIS)
     with connect() as conn:
         today_by_hour = _today_by_hour(conn)

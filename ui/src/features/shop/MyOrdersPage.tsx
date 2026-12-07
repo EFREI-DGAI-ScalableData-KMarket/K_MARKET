@@ -7,7 +7,6 @@ import { Button, Notice } from '../../ui/ui';
 import { ORDERS_PAGE_SIZE, useMyOrders, useOrder } from '../orders/api';
 import { StatusBadge, StatusSteps } from '../orders/parts';
 
-/** Liste des commandes du client connecté, les plus récentes d'abord. */
 export function MyOrdersPage() {
   const [page, setPage] = useState(0);
   const orders = useMyOrders(page);
@@ -60,10 +59,6 @@ export function MyOrdersPage() {
   );
 }
 
-/**
- * Détail d'une commande du client : avancement, articles (nom et prix figés à la commande), total.
- * La commande d'un autre client répond 404 (le service ne révèle pas qu'elle existe).
- */
 export function MyOrderPage() {
   const id = Number(useParams().id);
   const order = useOrder(id);

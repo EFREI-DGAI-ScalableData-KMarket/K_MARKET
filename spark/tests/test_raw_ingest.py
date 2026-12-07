@@ -1,10 +1,3 @@
-"""Test de raw_ingest.py sans Kafka ni MinIO : une source fichiers imite les colonnes de la source Kafka.
-
-Vérifie : rangement par topic et par jour de Paris, payload intact, relance sans doublon (checkpoint),
-et qu'un fichier de lot interrompu est ignoré quand on lit le dossier (pas avec un motif).
-
-Lancement : make test-spark (dans le conteneur spark-master), ou python3 spark/tests/test_raw_ingest.py avec pyspark.
-"""
 import json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "streaming"))
 from pyspark.sql import SparkSession

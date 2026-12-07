@@ -1,4 +1,3 @@
-"""Réponses de dashboard-service : même forme que contracts/dashboard.openapi.yaml."""
 from datetime import datetime
 from enum import Enum
 from typing import Literal
@@ -29,8 +28,6 @@ class StockAlert(BaseModel):
 
 
 class ActivityAlert(BaseModel):
-    """payment_failures : observed = refus sur 5 min, reference = % de refus.
-    order_spike : observed = commandes sur 5 min, reference = moyenne par 5 min de l'heure d'avant."""
     kind: Literal["payment_failures", "order_spike"]
     observed: int
     reference: float
@@ -130,7 +127,6 @@ class LogisticsSummary(BaseModel):
 
 
 class DatasetEntry(BaseModel):
-    """Un jeu de données du lake, tel que décrit par le catalogue (data-pipeline/batch/data_catalog.py)."""
     dataset_name: str
     zone: str
     path: str
@@ -148,7 +144,6 @@ class DatasetEntry(BaseModel):
 
 
 class DataCatalog(BaseModel):
-    """status = unavailable : lake arrêté ou catalogue pas encore écrit (premier passage du pipeline)."""
     status: Literal["ok", "unavailable"]
     datasets: list[DatasetEntry]
 

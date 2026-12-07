@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react';
 
-/** Panier du visiteur : ids et quantités seulement ; prix et noms relus au catalogue à l'affichage. */
 export type CartLine = { product_id: number; quantity: number };
 
 const KEY = 'kmarket.cart';

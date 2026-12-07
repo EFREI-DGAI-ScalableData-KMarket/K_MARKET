@@ -1,7 +1,3 @@
-"""Tests unitaires de la réponse de l'onglet Logistique (app/logistics.py) : sans pile, ni flux, ni lake.
-
-Lancement : python -m pytest services/dashboard-service/tests/test_logistics.py
-"""
 import pathlib
 import sys
 from datetime import date, datetime, timezone
@@ -32,7 +28,6 @@ def test_sans_lake_no_data():
 
 
 def test_entrepots_tries_et_statut_du_lake():
-    """Flux arrêté : l'état courant vient du lake."""
     r = logistics.build(None, FILL, [], NOW)
     assert r["fill_source"] == "lake" and r["live_as_of"] is None
     assert r["status"] == "ok" and [w["warehouse_id"] for w in r["warehouses"]] == [1, 2]
@@ -65,7 +60,6 @@ LIVE = [{"warehouse_id": 1, "used_units": 95, "capacity_units": 100, "fill_rate"
 
 
 def test_le_flux_l_emporte_sur_le_lake():
-    """Lyon est à 69 % au dernier passage du pipeline, à 95 % dans le flux : la carte montre 95 % et la saturation."""
     r = logistics.build(LIVE, FILL, [], NOW)
     assert r["status"] == "ok" and r["fill_source"] == "stream" and r["live_as_of"] == L and r["data_as_of"] == T
     by_id = {w["warehouse_id"]: w for w in r["warehouses"]}

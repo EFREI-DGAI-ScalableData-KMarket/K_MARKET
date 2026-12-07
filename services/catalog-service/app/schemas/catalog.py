@@ -1,8 +1,3 @@
-"""Schéma GraphQL du catalogue (Query + Mutation) — contrat : contracts/catalog.graphql.
-
-Lectures publiques (D8) : un visiteur sans jeton ou un client (customer) ne voit que les produits actifs ;
-l'équipe et les comptes techniques voient aussi les archivés. Écritures : admin et catalog_manager seulement.
-"""
 from typing import List, Optional
 
 import strawberry
@@ -23,7 +18,6 @@ _service: CatalogService | None = None
 
 
 def service() -> CatalogService:
-    """Créé au premier appel (et remplaçable dans les tests)."""
     global _service
     if _service is None:
         _service = CatalogService()
@@ -31,7 +25,6 @@ def service() -> CatalogService:
 
 
 def _active_only(filter: Optional[ProductFilter]) -> ProductFilter:
-    """Même filtre, statut forcé à « active » (le visiteur ne peut pas demander les archivés)."""
     f = filter or ProductFilter()
     return ProductFilter(category=f.category, status=ProductStatus.active, search=f.search,
                          min_price_cents=f.min_price_cents, max_price_cents=f.max_price_cents)
@@ -145,9 +138,6 @@ class Mutation:
 
 
 class CatalogSchema(strawberry.Schema):
-    """Ne journalise pas en erreur (avec trace) les refus et erreurs métier prévus (extensions.code) :
-    ils sont déjà tracés proprement (refus : logger « security »). Les erreurs inattendues restent journalisées."""
-
     def process_errors(self, errors, execution_context=None):
         unexpected = [e for e in errors if not (e.extensions or {}).get("code")]
         if unexpected:

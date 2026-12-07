@@ -10,7 +10,6 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
   return <Badge tone={s.tone}>{status === 'cancelled' ? <s>{s.label}</s> : s.label}</Badge>;
 }
 
-/** Frise Payée → Préparation → Expédiée → Livrée, avec l'étape en cours. */
 export function StatusSteps({ status }: { status: OrderStatus }) {
   const index = stepIndex(status);
   if (index === null) {
@@ -43,7 +42,6 @@ export function StatusSteps({ status }: { status: OrderStatus }) {
   );
 }
 
-/** Préparer (admin, logistics) ; annuler en deux clics (admin). `compact` : taille d'une ligne de tableau. */
 export function OrderActions({ id, status, compact = false }: { id: number; status: OrderStatus; compact?: boolean }) {
   const roles = getRoles();
   const update = useUpdateOrderStatus();
@@ -65,7 +63,7 @@ export function OrderActions({ id, status, compact = false }: { id: number; stat
             className={`whitespace-nowrap ${size}`}
             disabled={busy}
             onClick={(e) => {
-              e.stopPropagation(); // la ligne du tableau ouvre le détail au clic
+              e.stopPropagation();
               update.mutate({ id, status: 'preparing' });
             }}
           >

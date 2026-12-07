@@ -10,11 +10,6 @@ import { MAX_QUANTITY, cart, useCart } from './cart';
 import { PAYMENT_LIMIT_CENTS, usePlaceOrder, type CheckoutFailure } from './checkout';
 import { PaymentStep } from './PaymentStep';
 
-/**
- * Panier : prix et noms relus au catalogue (un produit archivé depuis devient « indisponible »).
- * Commander demande un compte client ; le total affiché est indicatif, le serveur recalcule les prix.
- * Deux étapes : le panier, puis l'écran de paiement simulé (PaymentStep), qui montre la saga et ses issues.
- */
 export function CartPage() {
   const lines = useCart();
   const session = useSession();

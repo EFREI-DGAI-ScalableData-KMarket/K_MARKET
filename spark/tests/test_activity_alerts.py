@@ -1,7 +1,3 @@
-"""Règles des alertes d'activité (spark/streaming/activity_alerts.py), sans Spark ni base.
-
-Lancement : make test-spark, ou python3 spark/tests/test_activity_alerts.py (aucune dépendance).
-"""
 import os
 import sys
 

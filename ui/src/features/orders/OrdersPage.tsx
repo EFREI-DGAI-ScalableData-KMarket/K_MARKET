@@ -8,7 +8,6 @@ import { OrderPanel } from './OrderPanel';
 import { OrderActions, StatusBadge } from './parts';
 import { ORDER_STATUS, TONE_DOT } from './status';
 
-/** Compteurs du haut : ce que l'équipe doit traiter en premier. Un clic filtre la liste. */
 const KPIS: { status: OrderStatus; label: string; hint: string }[] = [
   { status: 'paid', label: 'À préparer', hint: 'payées, en attente de préparation' },
   { status: 'preparing', label: 'En préparation', hint: 'en cours en entrepôt' },

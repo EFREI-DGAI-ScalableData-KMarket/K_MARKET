@@ -1,6 +1,5 @@
 import { getToken, refresh, sessionExpired } from '../auth/auth';
 
-/** Erreur unique pour REST et GraphQL : l'UI ne regarde que `status` et `code`. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -30,7 +29,6 @@ function send(path: string, init: RequestInit): Promise<Response> {
   return fetch(path, { ...init, headers });
 }
 
-/** Appel REST via la gateway (chemins relatifs : même origine en prod, proxy Vite en dev). */
 export async function http<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res = await send(path, init);
 

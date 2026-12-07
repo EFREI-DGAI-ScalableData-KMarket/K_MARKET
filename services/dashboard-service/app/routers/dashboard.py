@@ -21,19 +21,16 @@ def get_summary():
 
 @router.get("/dashboard/kpi/{kpi}", response_model=KpiDetail, dependencies=[READ])
 def get_kpi(kpi: KpiName):
-    """Clic sur un KPI : 24 heures d'aujourd'hui et d'hier. KPI inconnu : 400 (validation)."""
     return dashboard.kpi_detail(kpi.value)
 
 
 @router.get("/dashboard/logistics", response_model=LogisticsSummary, dependencies=[LOGISTICS])
 def get_logistics():
-    """Remplissage des entrepôts, historique 24 h et expéditions par statut, lus dans le lake (consumption)."""
     return logistics.summary()
 
 
 @router.get("/dashboard/data-catalog", response_model=DataCatalog, dependencies=[DATA])
 def get_data_catalog():
-    """Catalogue du lake (4 zones) : zone, source, responsables, données personnelles, lignes ou fichiers, version, mise à jour."""
     rows = lake.data_catalog()
     if rows is None:
         return {"status": "unavailable", "datasets": []}

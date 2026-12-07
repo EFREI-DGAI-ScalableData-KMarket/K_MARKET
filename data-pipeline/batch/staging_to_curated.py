@@ -1,29 +1,10 @@
-"""
-Staging to Curated Pipeline
-
-Reads clean Delta tables from Staging, applies business transformations,
-and writes business-oriented Delta tables to the Curated zone.
-
-Curated tables:
-- orders: One current record per order
-- order_items: One record per order-item (historical price preserved)
-- customers: Customer data with pseudonymized identifier
-- products: Product catalog data
-
-Business rules:
-- Orders use the latest status
-- Historical prices from order_items are preserved (not overwritten by catalog)
-- Customer emails remain pseudonymized
-- Consistency checks are applied
-"""
-
 import json
 import os
 import logging
 from datetime import datetime, timezone
 
 from pyspark.sql import SparkSession, Window, functions as F
-from delta import configure_spark_with_delta_pip, DeltaTable
+from delta import configure_spark_with_delta_pip
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("staging-to-curated")
@@ -37,7 +18,6 @@ ROOT = f"s3a://{BUCKET}"
 
 
 def create_spark():
-    """Create Spark session with Delta Lake and S3A support."""
     builder = (
         SparkSession.builder
         .appName("KMarket-Staging-To-Curated")
@@ -63,7 +43,6 @@ def create_spark():
 
 
 def read_staging_delta(spark, source, dataset):
-    """Read a Delta table from staging."""
     path = f"{ROOT}/staging/{source}/{dataset}"
     try:
         return spark.read.format("delta").load(path)
@@ -73,13 +52,6 @@ def read_staging_delta(spark, source, dataset):
 
 
 def process_orders(spark, orders_df):
-    """
-    Create curated orders table.
-    
-    - One record per order_id
-    - Current status
-    - Timestamps for tracking
-    """
     if orders_df is None:
         log.warning("No orders data to process")
         return None
@@ -91,7 +63,7 @@ def process_orders(spark, orders_df):
         "total_cents",
         F.col("created_at").cast("timestamp").alias("created_at"),
         F.col("updated_at").cast("timestamp").alias("updated_at"),
-        # Payment timestamp: infer from status change to 'paid'
+        # Date de paiement : déduite du passage au statut paid.
         F.when(F.col("status") == "paid", F.col("updated_at"))
          .otherwise(F.lit(None))
          .cast("timestamp")
@@ -100,7 +72,6 @@ def process_orders(spark, orders_df):
         "_curated_at", F.current_timestamp()
     )
 
-    # Deduplicate by order_id (keep latest by updated_at)
     window = F.row_number().over(
         Window.partitionBy("order_id").orderBy(F.col("updated_at").desc())
     )
@@ -115,13 +86,6 @@ def process_orders(spark, orders_df):
 
 
 def process_order_items(spark, items_df, orders_df):
-    """
-    Create curated order_items table.
-    
-    - One record per order_item_id
-    - Preserves historical unit_price_cents (not current catalog price)
-    - Includes product_name frozen at order time
-    """
     if items_df is None:
         log.warning("No order_items data to process")
         return None
@@ -133,14 +97,12 @@ def process_order_items(spark, items_df, orders_df):
         "product_name",
         "quantity",
         "unit_price_cents",
-        # Calculate line total
         (F.col("quantity") * F.col("unit_price_cents")).alias("line_total_cents"),
         F.col("order_created_at").cast("timestamp").alias("order_created_at")
     ).withColumn(
         "_curated_at", F.current_timestamp()
     )
 
-    # Deduplicate by order_item_id
     window = F.row_number().over(
         Window.partitionBy("order_item_id").orderBy(F.col("order_created_at").desc())
     )
@@ -155,12 +117,6 @@ def process_order_items(spark, items_df, orders_df):
 
 
 def process_customers(spark, customers_df):
-    """
-    Create curated customers table.
-    
-    - Pseudonymized email
-    - Relevant non-sensitive attributes
-    """
     if customers_df is None:
         log.warning("No customers data to process")
         return None
@@ -174,7 +130,6 @@ def process_customers(spark, customers_df):
         "_curated_at", F.current_timestamp()
     )
 
-    # Deduplicate by customer_id
     window = F.row_number().over(
         Window.partitionBy("customer_id").orderBy(F.col("created_at").desc())
     )
@@ -188,13 +143,8 @@ def process_customers(spark, customers_df):
     return count
 
 
+# Sert à enrichir, jamais à remplacer le prix historique d'une ligne de commande.
 def process_products(spark, products_df):
-    """
-    Create curated products table.
-    
-    - Current product catalog
-    - Used for enrichment but NOT to overwrite historical order prices
-    """
     if products_df is None:
         log.warning("No products data to process")
         return None
@@ -212,7 +162,6 @@ def process_products(spark, products_df):
         "_curated_at", F.current_timestamp()
     )
 
-    # Deduplicate by product_id (keep latest by indexed_at)
     window = F.row_number().over(
         Window.partitionBy("product_id").orderBy(F.col("indexed_at").desc())
     )
@@ -227,11 +176,6 @@ def process_products(spark, products_df):
 
 
 def validate_consistency(spark):
-    """
-    Run consistency checks on curated data.
-    
-    Reports issues but does not block the pipeline.
-    """
     issues = []
     
     try:
@@ -239,14 +183,12 @@ def validate_consistency(spark):
         items = spark.read.format("delta").load(f"{ROOT}/curated/order_items")
         customers = spark.read.format("delta").load(f"{ROOT}/curated/customers")
         
-        # Check: order_items reference valid orders
         orphan_items = items.join(
             orders, items.order_id == orders.order_id, "left_anti"
         ).count()
         if orphan_items > 0:
             issues.append(f"order_items with invalid order_id: {orphan_items}")
         
-        # Check: orders reference valid customers
         orphan_orders = orders.join(
             customers, orders.customer_id == customers.customer_id, "left_anti"
         ).count()
@@ -267,7 +209,6 @@ def validate_consistency(spark):
 
 
 def write_curation_report(spark, run_id, counts, issues):
-    """Write curation report."""
     report_path = f"{ROOT}/curated/_reports/run_id={run_id}"
     
     report = {
@@ -293,7 +234,6 @@ def main():
     log.info("Starting Staging to Curated: run_id=%s", run_id)
 
     try:
-        # Read staging data
         orders_df = read_staging_delta(spark, "orders", "orders")
         items_df = read_staging_delta(spark, "orders", "order_items")
         customers_df = read_staging_delta(spark, "orders", "customers")
@@ -301,16 +241,13 @@ def main():
 
         counts = {}
 
-        # Process each dataset
         counts["orders"] = process_orders(spark, orders_df)
         counts["order_items"] = process_order_items(spark, items_df, orders_df)
         counts["customers"] = process_customers(spark, customers_df)
         counts["products"] = process_products(spark, products_df)
 
-        # Validate consistency
         issues = validate_consistency(spark)
 
-        # Write report
         write_curation_report(spark, run_id, counts, issues)
 
         log.info("Staging to Curated completed successfully")

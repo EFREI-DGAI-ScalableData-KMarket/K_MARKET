@@ -9,7 +9,6 @@ import { Section, StockByWarehouse } from './parts';
 
 const NEW: FormValues = { name: '', category: 'Album', price: '', description: '', tags: '', attributes: emptyAttributes('Album') };
 
-/** Ce que le formulaire signale à la page quand il se ferme sur un succès (affiché en toast). */
 export type FormOutcome =
   | { kind: 'created' | 'updated'; name: string }
   | { kind: 'archived' | 'reactivated'; name: string; productId: number }
@@ -17,7 +16,6 @@ export type FormOutcome =
 
 type Props = { productId: number | null; onClose: () => void; onDone: (outcome: FormOutcome) => void };
 
-/** Fiche produit : création (productId null) ou modification, dans une fenêtre <dialog> native. */
 export function ProductForm({ productId, onClose, onDone }: Props) {
   const creating = productId === null;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,7 +23,6 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
   const save = useSaveProduct();
   const setStatus = useSetStatus();
   const del = useDeleteProduct();
-  // Suppression en deux clics : le premier demande confirmation.
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [values, setValues] = useState<FormValues | null>(creating ? NEW : null);
@@ -33,7 +30,6 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
   const [stockQty, setStockQty] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
 
-  // Entrepôts pour le stock initial : GET /warehouses/names (id + nom), ouvert à catalog_manager.
   const warehouses = useWarehouseNames(creating);
 
   useEffect(() => {
@@ -214,7 +210,6 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
           {del.error && <Notice tone={del.error instanceof ApiError && del.error.code === 'CONFLICT' ? 'warn' : 'bad'}>{deleteMessage(del.error)}</Notice>}
         </div>
 
-        {/* Actions toujours visibles, même quand le formulaire défile. */}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-6 py-4">
           <div>
             {!creating && existing.data && (
@@ -240,10 +235,9 @@ export function ProductForm({ productId, onClose, onDone }: Props) {
   );
 }
 
-/** Refus de deleteProduct : déjà commandé (archiver), ou service Commandes / Stock injoignable. */
 function deleteMessage(error: Error): string {
   if (!(error instanceof ApiError)) return error.message;
-  if (error.code === 'CONFLICT') return error.message; // « déjà commandé : archivez-le » ou réservation en cours
+  if (error.code === 'CONFLICT') return error.message;
   if (error.code === 'UPSTREAM_ERROR') return "Service Commandes ou Stock injoignable : rien n'a été supprimé. Réessayez.";
   return error.message;
 }

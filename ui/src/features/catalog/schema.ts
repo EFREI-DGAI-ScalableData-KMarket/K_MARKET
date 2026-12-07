@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { parseEurosToCents } from '../../lib/format';
 import { ATTRIBUTE_FIELDS, type Category, type FieldDef } from './categories';
 
-/** Valeurs brutes du formulaire (ce que l'utilisateur tape). */
 export type FormValues = {
   name: string;
   category: Category;
@@ -16,7 +15,6 @@ const required = 'Obligatoire';
 
 const splitList = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Un champ d'attribut → règle Zod. Saisie vide d'un champ facultatif = attribut absent. */
 function fieldSchema(f: FieldDef): z.ZodType {
   switch (f.kind) {
     case 'bool':
@@ -77,7 +75,6 @@ function fieldSchema(f: FieldDef): z.ZodType {
   }
 }
 
-/** Schéma complet pour une catégorie : équivalent côté écran de la branche `oneOf` du validator. */
 export function productSchema(category: Category) {
   const shape = Object.fromEntries(ATTRIBUTE_FIELDS[category].map((f) => [f.key, fieldSchema(f)]));
   return z.object({
@@ -104,7 +101,6 @@ export type ParsedProduct = {
   attributes: Record<string, unknown>;
 };
 
-/** Valide le formulaire. Renvoie le produit prêt à envoyer, ou les erreurs par champ ("attributes.isbn"). */
 export function parseProductForm(values: FormValues):
   | { ok: true; product: ParsedProduct }
   | { ok: false; errors: Record<string, string> } {
@@ -122,7 +118,6 @@ export function parseProductForm(values: FormValues):
   return { ok: false, errors };
 }
 
-/** Attributs vides pour une catégorie (au changement de catégorie dans le formulaire). */
 export function emptyAttributes(category: Category): Record<string, string | boolean> {
   return Object.fromEntries(ATTRIBUTE_FIELDS[category].map((f) => [f.key, f.kind === 'bool' ? false : '']));
 }

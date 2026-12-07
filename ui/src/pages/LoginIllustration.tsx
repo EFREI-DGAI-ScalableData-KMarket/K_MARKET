@@ -1,10 +1,3 @@
-/**
- * Illustration de la page de connexion : la boutique KMarket entourée des quatre métiers
- * qui l'utilisent (un par rôle RBAC), quelques objets K-culture (lightstick, album) et le pass
- * « STAFF » des coulisses. Les objets flottent doucement (coupé si l'utilisateur réduit les animations).
- * Dessin original en SVG : léger, net à toutes les tailles, couleurs du thème (clair / sombre).
- */
-
 const ROLES = [
   { x: 8, y: 110, label: 'Catalogue', role: 'catalog_manager', icon: 'tag', to: [170, 190] },
   { x: 338, y: 96, label: 'Analyse', role: 'analyst', icon: 'chart', to: [310, 176] },
@@ -47,25 +40,21 @@ const MOTION = `
 @media (prefers-reduced-motion: reduce) { .km-float, .km-swing { animation: none } }
 `;
 
-/** Pass backstage « STAFF » : l'entrée des coulisses, réservée à l'équipe. */
 function BackstagePass() {
   return (
     <g className="km-swing">
-      {/* cordon (part du haut du panneau, coupé par son overflow-hidden) */}
       <path d="M40-320 60-8M92-320 72-8" fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-accent" />
       <g transform="translate(0 -22) rotate(-6 66 60)">
         <rect x="58" y="6" width="16" height="16" rx="3" className="fill-ink/70" />
         <rect x="30" y="16" width="72" height="98" rx="9" strokeWidth="1.5" className="fill-surface stroke-line" />
         <path d="M30 25a9 9 0 0 1 9-9h54a9 9 0 0 1 9 9v13H30Z" className="fill-accent" />
         <rect x="56" y="22" width="20" height="5" rx="2.5" className="fill-surface" />
-        {/* mini logo : sac + K */}
         <path d="M58 52v-2a4 4 0 0 1 8 0v2" fill="none" strokeWidth="1.6" strokeLinecap="round" className="stroke-ink" />
         <path d="M53.5 52h17l-1.2 13a1.8 1.8 0 0 1-1.8 1.6h-11a1.8 1.8 0 0 1-1.8-1.6Z" className="fill-accent" />
         <path d="M59.5 55.5v8M64.5 55.5l-4.7 4 4.7 4" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="stroke-surface" />
         <text x="66" y="84" textAnchor="middle" fontSize="13" fontWeight="900" letterSpacing="1.5" className="fill-ink">
           STAFF
         </text>
-        {/* code-barres */}
         {[40, 44, 46, 50, 53, 55, 59, 62, 66, 68, 71, 75, 78, 80, 84, 87, 89].map((x, i) => (
           <rect key={x} x={x} y="94" width={i % 3 === 0 ? 2 : 1} height="12" className="fill-ink/60" />
         ))}
@@ -81,7 +70,6 @@ export function LoginIllustration({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 480 480" className={className} overflow="visible" role="img" aria-label="La boutique KMarket et les métiers qui l'utilisent : catalogue, analyse, logistique et administration">
       <style>{MOTION}</style>
-      {/* Décor */}
       <circle cx="240" cy="265" r="190" className="fill-accent/10" />
       <circle cx="440" cy="54" r="16" className="fill-accent/35" />
       <circle cx="452" cy="455" r="9" className="fill-accent/30" />
@@ -107,7 +95,6 @@ export function LoginIllustration({ className }: { className?: string }) {
         </g>
       ))}
 
-      {/* Liens entre les métiers et la boutique */}
       {ROLES.map((r) => (
         <line
           key={r.role}
@@ -122,7 +109,6 @@ export function LoginIllustration({ className }: { className?: string }) {
         />
       ))}
 
-      {/* Lightstick */}
       <g className="km-float" style={{ animationDelay: '-1.2s' }}>
       <circle cx="70" cy="214" r="27" className="fill-accent/15" />
       <rect x="65" y="230" width="10" height="56" rx="5" className="fill-ink/70" />
@@ -131,7 +117,6 @@ export function LoginIllustration({ className }: { className?: string }) {
       <path d={HEART} transform="translate(70 215) scale(1.3)" className="fill-surface" />
       </g>
 
-      {/* Album : le disque dépasse de la pochette */}
       <g className="km-float" style={{ animationDelay: '-2.6s' }}>
       <g transform="translate(410 250) rotate(-12)">
         <circle cx="16" cy="0" r="22" className="fill-ink/80" />
@@ -142,20 +127,16 @@ export function LoginIllustration({ className }: { className?: string }) {
       </g>
       </g>
 
-      {/* Boutique */}
       <ellipse cx="240" cy="346" rx="128" ry="9" className="fill-ink/5" />
       <rect x="160" y="205" width="160" height="137" rx="10" strokeWidth="2" className="fill-surface stroke-line" />
-      {/* vitrine : un album et un lightstick */}
       <rect x="174" y="228" width="78" height="58" rx="6" className="fill-accent/15" />
       <rect x="184" y="244" width="26" height="26" rx="3" className="fill-accent" />
       <circle cx="197" cy="257" r="7" className="fill-surface" />
       <circle cx="197" cy="257" r="2" className="fill-accent" />
       <rect x="229" y="252" width="5" height="26" rx="2.5" className="fill-ink/60" />
       <circle cx="231.5" cy="248" r="8" strokeWidth="2" className="fill-accent/40 stroke-accent" />
-      {/* porte */}
       <rect x="264" y="236" width="42" height="106" rx="6" className="fill-accent/30" />
       <circle cx="297" cy="292" r="3" className="fill-accent" />
-      {/* store (auvent) rayé */}
       {Array.from({ length: 10 }, (_, i) => (
         <circle key={i} cx={159 + i * 18} cy="207" r="9" className="fill-accent" />
       ))}
@@ -163,13 +144,11 @@ export function LoginIllustration({ className }: { className?: string }) {
       {[168, 204, 240, 276, 312].map((x) => (
         <rect key={x} x={x - 9} y="172" width="18" height="36" className="fill-surface/30" />
       ))}
-      {/* enseigne */}
       <rect x="178" y="134" width="124" height="32" rx="16" className="fill-ink" />
       <text x="240" y="156" textAnchor="middle" fontSize="16" fontWeight="800" lang="ko" className="fill-surface">
         케이마켓
       </text>
 
-      {/* Camion de livraison */}
       <g transform="translate(244 412)">
         <path d="M-92-8h-22M-88 2h-14M-96 12h-10" strokeWidth="3" strokeLinecap="round" className="stroke-accent/50" />
         <rect x="-78" y="-26" width="88" height="44" rx="6" strokeWidth="2" className="fill-surface stroke-line" />
@@ -182,7 +161,6 @@ export function LoginIllustration({ className }: { className?: string }) {
         <circle cx="28" cy="20" r="3" className="fill-surface" />
       </g>
 
-      {/* Cartes des métiers (rôles RBAC) */}
       {ROLES.map((r) => (
         <g key={r.role} transform={`translate(${r.x} ${r.y})`}>
           <rect width="132" height="46" rx="14" strokeWidth="1.5" className="fill-surface stroke-line" />

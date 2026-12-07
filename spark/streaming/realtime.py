@@ -1,15 +1,3 @@
-"""Volet 4 : job temps réel.
-
-Lit orders.events et inventory.stock-changed (Kafka), calcule par fenêtre d'une minute et écrit dans PostgreSQL
-(schéma analytics, par upsert) :
-  - kpi_minute      : commandes, CA, échecs de paiement (Vue d'ensemble)
-  - demand_minute   : demande nette par produit, puis stock_alerts (rupture proche, stock lu par l'API Stock)
-  - activity_alerts : échecs de paiement et pic de commandes, relus dans kpi_minute (activity_alerts.py)
-  - warehouse_fill  : dernier remplissage de chaque entrepôt, saturation au-dessus de 90 %
-  - stream_heartbeat : signal de vie toutes les 15 s, même sans événement (voir keep_alive)
-
-Lancement : conteneur spark-realtime (make up-all, ou make realtime). Le dossier spark/ est monté en lecture seule dans /opt/spark-apps.
-"""
 import logging
 import os
 import sys
@@ -92,14 +80,10 @@ LAST_PROGRESS = Gauge("kmarket_stream_last_progress_timestamp_seconds", "Heure d
 
 
 def _event_time(value):
-    """Heure d'événement donnée par Spark (ISO 8601 en « Z ») ; None si le lot n'en a pas."""
     return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
 
 
 class StreamMetrics(StreamingQueryListener):
-    """Spark appelle onQueryProgress à la fin de chaque lot de chaque requête : on recopie le
-    StreamingQueryProgress dans les métriques Prometheus. Aucun calcul supplémentaire sur les données."""
-
     def __init__(self):
         self.names = {}                                    # id de requête -> nom (l'événement idle n'a que l'id)
 
@@ -147,13 +131,6 @@ def read(topic: str, schema: StructType):
                .withColumn("occurred_at", col("occurred_at").cast("timestamp")))
 
 def orders_per_minute(orders):
-    """KPI par minute d'événement, selon docs/kpi-definitions.md (contrat commun avec le batch du lake).
-
-    Les passages « paid → cancelled » (commande remboursée) sont comptés à part : dashboard-service
-    affiche le net (payées − annulées après paiement), comme le batch du lake, qui ne voit que le
-    statut final et exclut les commandes annulées. Des compteurs séparés plutôt qu'un −1 : les
-    colonnes de analytics.kpi_minute restent positives (CHECK >= 0), et le remboursé reste visible.
-    """
     becomes_paid = (col("status") == "paid") & (col("previous_status").isNull() | (col("previous_status") != "paid"))
     # Seule transition qui annule un paiement (OrderStatus.java : PAID → CANCELLED ; PREPARING ne s'annule pas).
     paid_then_cancelled = (col("status") == "cancelled") & (col("previous_status") == "paid")
@@ -171,7 +148,6 @@ def orders_per_minute(orders):
 
 
 def demand_per_minute(stock):
-    """Demande nette par produit et par minute : réservations moins libérations."""
     return (stock
             .where(col("reason").isin("reserve", "release"))
             .withWatermark("occurred_at", WATERMARK)
@@ -181,9 +157,6 @@ def demand_per_minute(stock):
 
 
 def warehouse_fill(stock):
-    """Dernier remplissage connu de chaque entrepôt. Chaque événement du topic porte used/capacity après
-    la modification ; l'état initial vient des événements warehouse_snapshot écrits par le seed (jamais d'appel
-    à GET /warehouses, interdit à service_account)."""
     return (stock
             .withWatermark("occurred_at", WATERMARK)
             .dropDuplicatesWithinWatermark(["event_id"])
@@ -199,7 +172,6 @@ _token = {"value": None, "expires": 0.0}
 
 
 def service_token() -> str:
-    """Jeton service_account obtenu avec la clé d'API du compte technique ; renouvelé une minute avant expiration."""
     if _token["value"] and time.time() < _token["expires"] - 60:
         return _token["value"]
     r = httpx.post(f"{AUTH_URL}/auth/token", headers={"X-API-Key": API_KEY}, timeout=5)
@@ -261,13 +233,11 @@ _activity_lock = threading.Lock()  # idem pour le lot « kpi_orders »
 
 
 def evaluate_activity_alerts(conn):
-    """Échecs de paiement et pic de commandes, sur les 5 dernières minutes de kpi_minute."""
     with _activity_lock:
         activity_alerts.evaluate(conn)
 
 
 def evaluate_stock_alerts(conn):
-    """Rupture proche : rythme de vente (5 dernières minutes) comparé au stock restant lu par l'API Stock."""
     with _alerts_lock:
         _evaluate_stock_alerts(conn)
 
@@ -294,10 +264,8 @@ def _evaluate_stock_alerts(conn):
                  "WHERE active AND NOT (product_id = ANY(%s))", (selling_ids,))
 
 
+# Écrire en écrasant rend le lot rejouable : après une panne, Spark le rejoue et la base reste juste.
 def to_postgres(df, name: str, sql: str, columns: list[str], after=None):
-    """Chaque lot : les fenêtres modifiées (mode update) sont réécrites dans PostgreSQL.
-    Écrire en écrasant rend le lot rejouable : après une panne, Spark le rejoue et la base reste juste.
-    `after(conn)` : traitement facultatif après l'écriture (ici, l'évaluation des alertes)."""
     flat = df.select(col("window.start").alias("window_start"), col("window.end").alias("window_end"), "*").drop("window")
     ERRORS.labels(name)          # crée la série à 0 : Grafana affiche 0 au lieu de « No data »
     def write(batch, batch_id):
@@ -345,11 +313,8 @@ ON CONFLICT (job) DO UPDATE SET alive_at = now()
 """
 
 
+# Sans événement, aucun lot n'écrit : on note que le job est vivant et on réévalue les alertes.
 def keep_alive(queries):
-    """Sans événement, aucun lot n'écrit : l'écran croirait le flux arrêté et les alertes resteraient figées.
-    Toutes les 15 s, si les requêtes tournent, on note que le job est vivant ; toutes les 60 s, on réévalue les
-    alertes d'activité (un pic retombe, des refus anciens sortent des 5 dernières minutes) et les ruptures proches (un produit qui ne se vend plus depuis 5 min n'est plus en danger, un stock réapprovisionné
-    tient plus longtemps). Le thread s'arrête avec le driver : plus de signal, l'écran affiche « flux arrêté »."""
     last_alerts = 0.0
     while True:
         time.sleep(HEARTBEAT_SECONDS)

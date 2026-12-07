@@ -3,14 +3,7 @@ import { formatDateTime, formatRelative } from '../../lib/format';
 import { Badge, Notice } from '../../ui/ui';
 import { TASKS, taskState, useDataCatalog, useTaskHeartbeats, type DatasetEntry, type TaskStatus } from './api';
 
-/**
- * Page « Données » : les deux questions d'exploitation du data lake.
- * 1. Les tâches planifiées sont-elles passées ? (exports vers raw, pipeline, réconciliation, purge)
- * 2. Que contient le lake, d'où vient chaque jeu de données, qui en est responsable, quand a-t-il été mis à jour ?
- *    C'est le catalogue de données demandé par le sujet (volet 2), lu dans metadata/data_catalog.
- */
 export function DataPage() {
-  // Filtre du catalogue par zone : un clic sur une carte, un second clic sur la même carte remet tout.
   const [zone, setZone] = useState<string | null>(null);
   const catalog = useDataCatalog();
   return (
@@ -111,7 +104,6 @@ const ZONES = [
 const countByZone = (datasets?: DatasetEntry[]) =>
   (datasets ?? []).reduce<Record<string, number>>((acc, d) => ({ ...acc, [d.zone]: (acc[d.zone] ?? 0) + 1 }), {});
 
-/** Les quatre zones, dans l'ordre du pipeline : la carte du lake, et le filtre du catalogue. */
 function Zones({ selected, counts, onSelect }: { selected: string | null; counts: Record<string, number>; onSelect: (zone: string) => void }) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

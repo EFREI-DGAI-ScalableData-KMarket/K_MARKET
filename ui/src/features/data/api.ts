@@ -1,12 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { http } from '../../api/http';
 
-/**
- * Page « Données » : tâches planifiées (Prometheus) et catalogue du lake (dashboard-service).
- *
- * Chaque tâche publie `kmarket_task_last_success_timestamp_seconds{task}` (secondes depuis 1970) dans le service
- * qui la fait tourner ; l'alerte TaskLate (alerts.yml) applique les mêmes seuils que TASKS ci-dessous.
- */
 type Vector = { data: { result: { metric: Record<string, string>; value: [number, string] }[] } };
 
 export type Schedule = { kind: 'daily'; hourUtc: number } | { kind: 'every'; minutes: number };
@@ -17,12 +11,10 @@ export type TaskDef = {
   detail: string;
   service: string;
   schedule: Schedule;
-  /** Au-delà, la tâche est « en retard » (mêmes seuils que l'alerte TaskLate). */
   lateAfterMinutes: number;
   startup?: boolean;
 };
 
-/** Horaires par défaut du docker-compose (exports à 2 h UTC, pipeline toutes les 10 min…). */
 export const TASKS: TaskDef[] = [
   { task: 'orders_export', label: 'Export des commandes', detail: 'PostgreSQL (orders) → raw/orders', service: 'orders-service',
     schedule: { kind: 'daily', hourUtc: 2 }, lateAfterMinutes: 26 * 60, startup: true },
@@ -40,7 +32,6 @@ export const TASKS: TaskDef[] = [
 
 export type TaskStatus = 'ok' | 'late' | 'never';
 
-/** Prochaine exécution prévue (null si inconnue) et statut, à l'instant `now` (ms). */
 export function taskState(def: TaskDef, lastSuccessMs: number | undefined, now = Date.now()): { status: TaskStatus; next: number | null } {
   let next: number | null = null;
   if (def.schedule.kind === 'daily') {
@@ -54,7 +45,6 @@ export function taskState(def: TaskDef, lastSuccessMs: number | undefined, now =
   return { status: now - lastSuccessMs > def.lateAfterMinutes * 60_000 ? 'late' : 'ok', next };
 }
 
-/** Dernière réussite de chaque tâche (ms), rafraîchie toutes les 15 s. */
 export function useTaskHeartbeats() {
   return useQuery({
     queryKey: ['data', 'tasks'],
@@ -76,7 +66,6 @@ export type DatasetEntry = {
   technical_owner: string | null;
   description: string | null;
   pii_fields: string | null;
-  /** json : dossier raw (fichiers tels qu'ils arrivent, sans version Delta) */
   format: 'delta' | 'json';
   file_count: number | null;
   row_count: number | null;
@@ -85,7 +74,6 @@ export type DatasetEntry = {
   catalog_updated_at: string | null;
 };
 
-/** GET /v1/dashboard/data-catalog : catalogue du lake (metadata/data_catalog, écrit par le pipeline). */
 export function useDataCatalog() {
   return useQuery({
     queryKey: ['data', 'catalog'],

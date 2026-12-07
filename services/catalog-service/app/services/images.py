@@ -1,12 +1,3 @@
-"""Visuels SVG des produits, générés à la volée (aucun fichier stocké).
-
-Visuel seul, sans texte : le nom, la catégorie, le prix et le statut sont affichés par l'interface
-autour de l'image ; les répéter dans le visuel ferait doublon.
-Format 4:3 (400 × 300), celui des cartes du catalogue, pour que rien ne soit rogné.
-
-Couleurs déterministes : un même artiste / une même série / une même marque garde toujours le même dégradé.
-Formes génériques par catégorie (pas de pochette ni de logo réels : droits d'auteur).
-"""
 import hashlib
 
 # Dégradés pastel de luminosité proche (haut-gauche -> bas-droite), accordés au thème rosé de l'interface

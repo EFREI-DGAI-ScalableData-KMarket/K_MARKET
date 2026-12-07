@@ -1,24 +1,3 @@
-"""Ingestion streaming Kafka → zone raw du data lake (MinIO).
-
-Copie, sans la transformer, chaque événement des topics du service Stock dans
-s3a://kmarket-lake/raw/kafka/, en fichiers JSON (une ligne par événement) :
-
-    raw/kafka/topic=inventory.stock-changed/event_date=2026-12-02/part-….json
-    raw/kafka/topic=inventory.shipment-status-changed/event_date=2026-12-02/part-….json
-
-Chaque ligne : payload (le message Kafka tel quel, en texte JSON), event_key (warehouse_id),
-partition, offset, kafka_timestamp, ingested_at. Le contrat des messages est dans
-contracts/kafka-events-inventory.md ; le parsing, les contrôles et le dédoublonnage par
-event_id se font en staging, pas ici (raw = ce qui a été reçu).
-
-Exactement une fois : le puits fichier de Spark note les fichiers de chaque micro-lot dans
-raw/kafka/_spark_metadata, et le checkpoint garde les offsets Kafka. Après une panne, le lot
-interrompu est rejoué et seuls les fichiers validés comptent. Il faut donc LIRE le dossier
-raw/kafka (spark.read.json("s3a://kmarket-lake/raw/kafka")), jamais une liste de fichiers par
-motif : un motif contourne _spark_metadata et peut lire les fichiers d'un lot abandonné.
-
-Lancement : conteneur spark-raw-ingest (make up-all, ou make raw-ingest).
-"""
 import logging
 import os
 
@@ -40,7 +19,6 @@ TIMEZONE = "Europe/Paris"                         # règle R1 : les jours sont c
 
 
 def to_raw(kafka: DataFrame) -> DataFrame:
-    """Colonnes de la zone raw à partir des colonnes de la source Kafka (key et value en binaire)."""
     return kafka.select(
         col("topic"),
         col("partition"),
@@ -54,8 +32,8 @@ def to_raw(kafka: DataFrame) -> DataFrame:
     )
 
 
+# Checkpoint : après une panne, le flux reprend sans perte ni doublon.
 def start(raw: DataFrame, path: str, checkpoint: str, trigger: dict) -> StreamingQuery:
-    """Écrit le flux en JSON, rangé par topic et par jour, avec un checkpoint (exactement une fois)."""
     return (raw.writeStream
             .format("json")
             .outputMode("append")

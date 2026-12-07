@@ -1,17 +1,3 @@
-"""Export des entrepôts (inventory.warehouses) vers la zone raw du data lake.
-
-Le pipeline logistique (data-pipeline/batch/logistics_pipeline.py) a besoin du nom et de la capacité de
-chaque entrepôt pour calculer le taux de remplissage. Les événements Kafka ne portent pas le nom : on
-exporte donc la table, comme le service Catalogue exporte ses produits.
-
-Chemins (même forme que les autres exports) :
-  raw/inventory/warehouses/snapshot_date=AAAA-MM-JJ/run_<run_id>.jsonl
-  raw/inventory/_manifests/snapshot_date=AAAA-MM-JJ/run_<run_id>.json
-
-Lancement, si BATCH_EXPORT_ENABLED=true : au démarrage du service (le lake a tout de suite les capacités),
-puis chaque nuit à WAREHOUSES_EXPORT_HOUR_UTC h (2 par défaut), comme les exports des commandes et du catalogue :
-un entrepôt change rarement de nom ou de capacité. À la main : make lake-export-warehouses.
-"""
 import io
 import json
 import logging
@@ -29,7 +15,6 @@ from app.core.config import settings
 log = logging.getLogger("warehouses-raw-export")
 
 BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
-# Même métrique que les autres services (page « Données », alerte TaskLate) : heure de la dernière réussite.
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 EXPORT_HOUR_UTC = int(os.getenv("WAREHOUSES_EXPORT_HOUR_UTC", "2"))
@@ -37,7 +22,6 @@ RETRY_SECONDS = 600                     # export raté (MinIO pas lancé) : nouv
 
 
 def seconds_until_next_run(now: datetime, hour: int = EXPORT_HOUR_UTC) -> float:
-    """Secondes jusqu'au prochain hour:00 UTC (demain si l'heure est passée ou atteinte)."""
     nxt = now.replace(hour=hour, minute=0, second=0, microsecond=0)
     if nxt <= now:
         nxt += timedelta(days=1)
@@ -55,7 +39,6 @@ def _put(client: Minio, name: str, data: bytes, content_type: str) -> None:
 
 
 def export_warehouses() -> int:
-    """Écrit un instantané de inventory.warehouses dans raw ; renvoie le nombre d'entrepôts."""
     started = datetime.now(timezone.utc)
     snapshot_date = started.strftime("%Y-%m-%d")
     run_id = started.strftime("%Y%m%dT%H%M%S%f")[:-3] + "Z"
@@ -91,7 +74,6 @@ def _loop(stop: threading.Event) -> None:
 
 
 def start() -> threading.Event | None:
-    """Démarre l'export périodique en tâche de fond si BATCH_EXPORT_ENABLED=true ; renvoie de quoi l'arrêter."""
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() != "true":
         return None
     stop = threading.Event()

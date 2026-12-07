@@ -1,7 +1,3 @@
-"""Test des KPI de consumption (sales_hourly, sales_daily) sans MinIO ni Delta : règles R1 à R4.
-
-Lancement : make test-spark (dans spark-master), ou python3 data-pipeline/tests/test_consumption_kpis.py avec pyspark.
-"""
 import os, sys
 os.environ.setdefault("MINIO_ACCESS_KEY", "test")
 os.environ.setdefault("MINIO_SECRET_KEY", "test")

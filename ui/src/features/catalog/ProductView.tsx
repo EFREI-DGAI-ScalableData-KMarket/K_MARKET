@@ -7,7 +7,6 @@ import { Section, StockByWarehouse } from './parts';
 
 const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' });
 
-/** Fiche produit en consultation, pour les rôles sans droit d'écriture (analyst, logistics). */
 export function ProductView({ productId, onClose }: { productId: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const product = useProduct(productId);
@@ -95,7 +94,6 @@ export function ProductView({ productId, onClose }: { productId: number; onClose
   );
 }
 
-/** Valeur d'attribut lisible : libellé d'enum, Oui/Non, date en toutes lettres, « — » si vide. */
 function display(f: FieldDef, value: string | boolean | undefined): string {
   if (f.kind === 'bool') return value === true ? 'Oui' : 'Non';
   if (value === undefined || value === '') return '—';
