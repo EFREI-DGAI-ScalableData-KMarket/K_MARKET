@@ -100,7 +100,7 @@ ACTIONS = [(catalog_read, 35), (stock_read, 25), (reserve_release, 20), (place_o
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(description="Générateur de trafic pour la démo : simule l'activité de la boutique.")
     p.add_argument("--duration", type=int, default=120, help="secondes (défaut 120)")
     p.add_argument("--rps", type=float, default=10, help="actions par seconde (défaut 10)")
     p.add_argument("--workers", type=int, default=8)
