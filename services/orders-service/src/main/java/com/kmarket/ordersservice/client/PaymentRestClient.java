@@ -1,5 +1,6 @@
 package com.kmarket.ordersservice.client;
 
+import com.kmarket.ordersservice.exception.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -29,8 +30,8 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        // Sans jeton, rien n'a été débité ; UNCERTAIN pour que la commande soit réconciliée.
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
+            // Sans jeton, rien n'a été débité ; UNCERTAIN pour que la commande soit réconciliée.
             log.warn("Encaissement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
@@ -66,8 +67,8 @@ public class PaymentRestClient implements PaymentClient {
                                 orderId, response.getStatusCode());
                         return PaymentOutcome.UNCERTAIN;
                     });
-        // Timeout ou erreur réseau : le paiement a peut-être eu lieu, ce n'est pas un refus.
         } catch (Exception ex) {
+            // Timeout ou erreur réseau : le paiement a peut-être eu lieu, ce n'est pas un refus.
             log.warn("Échec de l'encaissement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
@@ -78,7 +79,7 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
             log.warn("Lecture du paiement de la commande {} annulée : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
@@ -110,7 +111,7 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
             log.warn("Remboursement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return false;
         }

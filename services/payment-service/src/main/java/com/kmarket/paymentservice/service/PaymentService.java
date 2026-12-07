@@ -51,8 +51,8 @@ public class PaymentService {
 
         try {
             paymentRepository.saveAndFlush(payment);
-        // Même clé en parallèle : la contrainte UNIQUE ne laisse passer qu'un seul débit.
         } catch (DataIntegrityViolationException ex) {
+            // Même clé en parallèle : la contrainte UNIQUE ne laisse passer qu'un seul débit.
             throw ApiException.conflict("A payment already exists for this Idempotency-Key");
         }
         return PaymentResponse.from(payment);

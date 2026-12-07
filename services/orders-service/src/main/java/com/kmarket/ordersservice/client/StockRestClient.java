@@ -1,5 +1,6 @@
 package com.kmarket.ordersservice.client;
 
+import com.kmarket.ordersservice.exception.ApiException;
 import com.kmarket.ordersservice.entity.OrderItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,7 +43,7 @@ public class StockRestClient implements StockClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
             log.warn("Réservation de stock de la commande {} annulée : pas de jeton de service", orderId, ex);
             return StockReservationOutcome.UNCERTAIN;
         }
@@ -99,7 +100,7 @@ public class StockRestClient implements StockClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
             log.warn("Stock {} de la commande {} annulé : pas de jeton de service", action, orderId, ex);
             return StockOperationOutcome.UNCERTAIN;
         }

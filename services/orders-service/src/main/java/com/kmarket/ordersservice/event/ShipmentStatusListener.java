@@ -1,5 +1,6 @@
 package com.kmarket.ordersservice.event;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kmarket.ordersservice.domain.OrderStatus;
@@ -27,7 +28,7 @@ public class ShipmentStatusListener {
         JsonNode event;
         try {
             event = MAPPER.readTree(payload);
-        } catch (Exception ex) {
+        } catch (JsonProcessingException | IllegalArgumentException ex) {
             log.warn("Événement d'expédition illisible ignoré : {}", ex.getMessage());
             return;
         }

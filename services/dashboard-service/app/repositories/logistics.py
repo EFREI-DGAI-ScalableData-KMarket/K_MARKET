@@ -20,7 +20,7 @@ def _live_fill() -> list[dict] | None:
     try:
         with connect() as conn:
             return conn.execute(LIVE_FILL).fetchall()
-    except Exception as e:  # base arrêtée, schéma analytics pas encore migré
+    except Exception as e:  # base arrêtée ou injoignable
         log.warning("Remplissage temps réel illisible, repli sur le lake : %s", e)
         return None
 

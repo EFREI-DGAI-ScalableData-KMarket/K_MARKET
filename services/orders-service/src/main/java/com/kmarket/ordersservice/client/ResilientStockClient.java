@@ -72,9 +72,9 @@ public class ResilientStockClient implements StockClient {
             );
 
             return decorated.get();
-        // Disjoncteur ouvert ou bulkhead plein : on ne suppose pas que l'opération a échoué.
         } catch (CallNotPermittedException |
                  BulkheadFullException ex) {
+            // Disjoncteur ouvert ou bulkhead plein : on ne suppose pas que l'opération a échoué.
             return whenUnavailable;
         }
     }

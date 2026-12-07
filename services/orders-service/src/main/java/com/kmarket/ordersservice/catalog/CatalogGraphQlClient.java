@@ -57,7 +57,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
             log.warn("Appel au catalogue annulé : pas de jeton de service", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }

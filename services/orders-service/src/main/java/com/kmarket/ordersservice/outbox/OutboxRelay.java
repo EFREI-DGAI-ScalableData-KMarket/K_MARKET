@@ -46,8 +46,8 @@ public class OutboxRelay {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new OutboxPublishException("Interrupted while publishing order events", ex);
-        // Kafka indisponible : rollback, le lot repart au tick suivant.
         } catch (Exception ex) {
+            // Kafka indisponible : rollback, le lot repart au tick suivant.
             throw new OutboxPublishException("Failed to publish order events to Kafka", ex);
         }
 

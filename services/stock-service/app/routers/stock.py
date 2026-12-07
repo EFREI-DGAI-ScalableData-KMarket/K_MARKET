@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.audit import audit
 from app.core.security import require_roles
-from app.repositories.stock import StockRepository
+from app.repositories.stock import NotFound, StockRepository
 from app.schemas.stock import (
     OrderRef, ReleaseRequest, ReservationResult, ReserveRequest,
     Shipment, ShipmentCreate, ShipmentPage, ShipmentStatus, ShipmentStatusUpdate,
@@ -66,7 +66,7 @@ def delete_stock(product_id: int, claims: dict = SERVICE):
 def set_stock_in_warehouse(product_id: int, warehouse_id: int, body: StockUpdate, claims: dict = UPDATE):
     try:
         before = repo.get_stock_item(product_id, warehouse_id)["quantity"]
-    except Exception:            # ligne absente : le PUT la crée (ou répond 404, selon le dépôt)
+    except NotFound:
         before = None
     item = repo.set_quantity(product_id, warehouse_id, body.quantity)
     audit(claims, "setStock", f"produit#{product_id}/entrepôt#{warehouse_id}", f"quantité: {before} → {body.quantity}")

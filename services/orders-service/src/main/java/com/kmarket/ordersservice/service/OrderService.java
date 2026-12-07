@@ -411,8 +411,8 @@ public class OrderService {
         try {
             idempotencyKeyRepository.saveAndFlush(
                     new IdempotencyKey(idempotencyKey, order.getId(), order.getCreatedAt(), requestHash));
-        // Deux requêtes simultanées avec la même clé : la seconde perd sur la clé primaire.
         } catch (DataIntegrityViolationException ex) {
+            // Deux requêtes simultanées avec la même clé : la seconde perd sur la clé primaire.
             throw ApiException.conflict("Order already created for this Idempotency-Key");
         }
 
