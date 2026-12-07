@@ -16,7 +16,6 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?voir .env}
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?voir .env}
       DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?voir .env}
-    command: ["postgres", "-c", "wal_level=logical"]
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
