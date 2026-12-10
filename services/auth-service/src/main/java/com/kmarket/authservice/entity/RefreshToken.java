@@ -14,17 +14,12 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 
-/**
- * A refresh token from {@code auth.refresh_tokens}. Only a SHA-256 hash of the
- * opaque token is stored; the clear value is returned to the client once.
- */
 @Entity
 @Table(name = "refresh_tokens", schema = "auth")
 @Getter
 @Setter
 @NoArgsConstructor
 public class RefreshToken {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

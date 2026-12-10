@@ -10,20 +10,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.util.List;
 import java.util.function.Supplier;
 
-/**
- * Resilience4j decorator for Stock Saga calls.
- *
- * Uses:
- * - Bulkhead: limits concurrent Stock Service calls.
- * - Circuit Breaker: stops calls when Stock Service is failing.
- *
- * No automatic retries:
- * A timeout does not necessarily mean the operation failed.
- *
- * Uncertain results are handled by the Saga recovery mechanism.
- */
+// Pas de retry : un timeout ne veut pas dire que l'opération a échoué (la saga réconcilie).
 public class ResilientStockClient implements StockClient {
-
     private final StockClient delegate;
     private final CircuitBreaker circuitBreaker;
     private final Bulkhead bulkhead;
@@ -32,7 +20,6 @@ public class ResilientStockClient implements StockClient {
             StockClient delegate,
             CircuitBreaker circuitBreaker,
             Bulkhead bulkhead) {
-
         this.delegate = delegate;
         this.circuitBreaker = circuitBreaker;
         this.bulkhead = bulkhead;
@@ -42,7 +29,6 @@ public class ResilientStockClient implements StockClient {
     public StockReservationOutcome reserve(
             int orderId,
             List<OrderItem> lines) {
-
         return guard(
                 () -> delegate.reserve(orderId, lines),
                 StockReservationOutcome.UNCERTAIN
@@ -76,7 +62,6 @@ public class ResilientStockClient implements StockClient {
     private <T> T guard(
             Supplier<T> call,
             T whenUnavailable) {
-
         try {
             Supplier<T> decorated =
                     Bulkhead.decorateSupplier(bulkhead, call);
@@ -87,12 +72,9 @@ public class ResilientStockClient implements StockClient {
             );
 
             return decorated.get();
-
         } catch (CallNotPermittedException |
                  BulkheadFullException ex) {
-
-            // Circuit OPEN or bulkhead full:
-            // Do not assume the Stock operation failed.
+            // Disjoncteur ouvert ou bulkhead plein : on ne suppose pas que l'opération a échoué.
             return whenUnavailable;
         }
     }

@@ -1,11 +1,6 @@
 import { Badge, Notice } from '../../ui/ui';
 import { alertKey, useHealth, type Circuit, type Health, type PromAlert } from './api';
 
-/** Composants suivis (jobs de prometheus.yml). */
-/**
- * http : API (débit, erreurs, latence) ; outbox : relais sans trafic HTTP (file d'attente) ; kafka : broker (débit) ;
- * stream : job Spark (événements lus, latence, retard de lecture). Le statut vient des alertes portant le job de la ligne.
- */
 type Kind = 'http' | 'outbox' | 'kafka' | 'stream';
 const COMPONENTS: { job: string; label: string; tech: string; kind: Kind }[] = [
   { job: 'gateway', label: 'API Gateway', tech: 'Traefik', kind: 'http' },
@@ -22,16 +17,11 @@ const COMPONENTS: { job: string; label: string; tech: string; kind: Kind }[] = [
   { job: 'spark-realtime', label: 'Flux temps réel (Spark)', tech: 'Structured Streaming · make realtime', kind: 'stream' },
 ];
 
-/** Lien vers Grafana. Dans un Codespace, mettre l'URL transférée du port 3000 dans VITE_GRAFANA_URL. */
 const GRAFANA_URL = import.meta.env.VITE_GRAFANA_URL || 'http://localhost:3000';
 const JAEGER_URL = import.meta.env.VITE_JAEGER_URL || 'http://localhost:16686'; 
 
 type Status = 'ok' | 'degraded' | 'down' | 'unknown';
 
-/**
- * Même règle que Prometheus (alerts.yml), pour que l'écran et Grafana disent la même chose :
- * arrêté si up = 0 (ServiceDown) ; dégradé si une alerte du job est déclenchée (HighErrorRate, SlowResponses…).
- */
 function statusOf(job: string, h: Health): { status: Status; alerts: PromAlert[]; pending: PromAlert[] } {
   const firing = h.alerts.filter((a) => a.state === 'firing' && a.labels.job === job);
   // Seuil dépassé mais pas encore depuis la durée `for:` de l'alerte : le statut reste OK, on le signale.
@@ -52,10 +42,6 @@ const STATUS_BADGE: Record<Status, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; la
   unknown: { tone: 'neutral', label: 'Inconnu' },
 };
 
-/**
- * Flux Spark : événements lus par seconde, latence événement → base (p95 sur 5 min, cible 5 s) et retard de lecture
- * dans Kafka (cible 1 000 messages). En rouge au-delà des seuils des alertes StreamSlow et StreamLag.
- */
 function StreamFigures({ rate, p95, lag }: { rate?: number | null; p95?: number | null; lag?: number | null }) {
   const has = (v?: number | null): v is number => v !== undefined && v !== null;
   return (
@@ -67,7 +53,6 @@ function StreamFigures({ rate, p95, lag }: { rate?: number | null; p95?: number 
   );
 }
 
-/** Libellés des états Resilience4j (closed, open, half_open…). */
 const CIRCUIT_STATE: Record<string, { label: string; className: string }> = {
   closed: { label: 'fermé', className: 'text-ok' },
   open: { label: 'ouvert', className: 'text-bad' },
@@ -75,7 +60,6 @@ const CIRCUIT_STATE: Record<string, { label: string; className: string }> = {
   forced_open: { label: 'forcé ouvert', className: 'text-bad' },
 };
 
-/** « Circuits : catalog fermé · stock ouvert · payment fermé » sous la ligne du service appelant. */
 function Circuits({ items }: { items: Circuit[] }) {
   if (items.length === 0) return null;
   return (

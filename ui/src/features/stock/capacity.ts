@@ -2,10 +2,6 @@ import { NEAR_FULL_RATE, type WarehouseFill } from './api';
 
 const pct = (rate: number) => `${(rate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 
-/**
- * Effet d'une entrée de stock sur l'entrepôt : « 83 % → 91 % ». over : la capacité serait dépassée (le service Stock
- * refusera) ; nearFull : l'entrepôt passerait au-dessus du seuil d'alerte de 90 % (permis, mais signalé).
- */
 export function capacityCheck(w: WarehouseFill | undefined, added: number) {
   if (!w) return null;
   const free = Math.max(0, w.capacity_units - w.used_units);

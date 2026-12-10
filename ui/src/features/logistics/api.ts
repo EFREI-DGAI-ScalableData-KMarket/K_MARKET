@@ -13,22 +13,13 @@ export type Shipment = {
   delivered_at: string | null;
 };
 
-/**
- * GET /v1/dashboard/logistics (contrat dashboard.openapi.yaml, schéma LogisticsSummary) : état courant du job Spark
- * temps réel, historique sur 24 h calculé par Spark dans le lake.
- */
 export type LogisticsSummary = {
-  /** no_data : ni le flux temps réel ni le lake n'ont encore de remplissage */
   status: 'ok' | 'no_data';
-  /** Source des cartes d'entrepôt : stream (temps réel) ou lake (flux arrêté) */
   fill_source: 'stream' | 'lake' | null;
-  /** Dernière écriture du flux temps réel */
   live_as_of: string | null;
-  /** Fin du dernier calcul dans le lake (courbes) */
   data_as_of: string | null;
   near_full_threshold: number;
   warehouses: Warehouse[];
-  /** 24 dernières heures, par entrepôt puis par heure croissante */
   history: { warehouse_id: number; hour: string; fill_rate: number }[];
 };
 
@@ -37,10 +28,8 @@ export type Warehouse = {
   name: string;
   used_units: number;
   capacity_units: number;
-  /** used_units / capacity_units, de 0 à 1 */
   fill_rate: number;
   status: 'normal' | 'near_full';
-  /** Dernier mouvement de stock pris en compte */
   measured_at: string | null;
 };
 
@@ -52,7 +41,6 @@ export function useLogistics() {
   });
 }
 
-/** Filtre du tableau des expéditions (entrepôt choisi, carte de statut cliquée). */
 export type ShipmentFilter = { warehouseId: number | null; status: ShipmentStatus | null };
 
 export const SHIPMENTS_PAGE_SIZE = 20;
@@ -69,7 +57,6 @@ export function useShipments(filter: ShipmentFilter, page: number) {
   });
 }
 
-/** Nombre d'expéditions d'un statut (toutes si null), pour l'entrepôt choisi : le total de la liste filtrée. */
 export function useShipmentCount(status: ShipmentStatus | null, warehouseId: number | null) {
   const params = new URLSearchParams({ limit: '1' });
   if (status) params.set('status', status);
@@ -81,10 +68,8 @@ export function useShipmentCount(status: ShipmentStatus | null, warehouseId: num
   });
 }
 
-/** Étape suivante d'une expédition (pas de retour arrière : le service renvoie 409 sinon). */
 export const NEXT_STATUS: Partial<Record<ShipmentStatus, ShipmentStatus>> = { preparing: 'shipped', shipped: 'delivered' };
 
-/** Fait avancer une expédition (rôles admin, logistics) ; émet inventory.shipment-status-changed. */
 export function useAdvanceShipment() {
   const qc = useQueryClient();
   return useMutation({

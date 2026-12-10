@@ -11,10 +11,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.stream.Collectors;
 
-/** Translates exceptions into the {@code Error} schema of the contract. */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ApiException.class)
@@ -32,12 +30,9 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of("BAD_REQUEST", message.isBlank() ? "Invalid request" : message));
     }
 
-    /**
-     * Catch-all for unforeseen exceptions
-     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
-        log.error("Unexpected error", ex);
+        log.error("Erreur inattendue", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of("INTERNAL_ERROR", "Unexpected error"));
     }

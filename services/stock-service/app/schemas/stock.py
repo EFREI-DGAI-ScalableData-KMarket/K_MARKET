@@ -1,4 +1,3 @@
-"""Schémas du service Stock — alignés sur contracts/inventory.openapi.yaml."""
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -9,7 +8,6 @@ ShipmentStatus = Literal["preparing", "shipped", "delivered"]
 WarehouseStatus = Literal["normal", "near_full"]
 
 
-#  Stock 
 class StockCreate(BaseModel):
     product_id: int
     warehouse_id: int
@@ -32,7 +30,6 @@ class StockSummary(BaseModel):
     by_warehouse: list[StockItem]
 
 
-#  Réservations 
 class ReserveItem(BaseModel):
     product_id: int
     quantity: int = Field(ge=1)
@@ -71,7 +68,6 @@ class WarehouseName(BaseModel):
     id: int
     name: str
 
-#  Entrepôts 
 class Warehouse(BaseModel):
     id: int
     name: str
@@ -81,7 +77,6 @@ class Warehouse(BaseModel):
     status: WarehouseStatus
 
 
-#  Expéditions 
 class ShipmentCreate(BaseModel):
     order_id: int
     # Absent : l'entrepôt qui porte le plus d'unités réservées pour la commande (appel d'orders-service).

@@ -2,15 +2,10 @@ import type { LogisticsSummary } from './api';
 
 export const pct = (rate: number) => `${(rate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 
-/** Taux de remplissage des 24 dernières heures d'un entrepôt, dans l'ordre des heures. */
 export function historyOf(summary: LogisticsSummary, warehouseId: number): number[] {
   return summary.history.filter((h) => h.warehouse_id === warehouseId).map((h) => h.fill_rate);
 }
 
-/**
- * Points d'une courbe SVG (attribut points d'un polyline) : x réparti sur la largeur, y = taux de 0 (bas) à 1 (haut),
- * borné à [0, 1]. Moins de 2 valeurs : pas de courbe.
- */
 export function sparkline(values: number[], width: number, height: number): string {
   if (values.length < 2) return '';
   const step = width / (values.length - 1);

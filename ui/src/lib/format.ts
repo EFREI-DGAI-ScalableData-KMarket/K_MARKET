@@ -1,6 +1,5 @@
 const EUR = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 
-
 export const formatCents = (cents: number) => EUR.format(cents / 100);
 
 export function parseEurosToCents(input: string): number | null {
@@ -15,11 +14,6 @@ const RELATIVE = new Intl.RelativeTimeFormat('fr-FR', { numeric: 'auto' });
 
 export const formatDateTime = (iso: string) => DATE_TIME.format(new Date(iso));
 
-/** « il y a 12 min », « il y a 3 h » pendant 24 h, puis la date complète. */
-/**
- * Début d'un état encore en cours : « depuis 3 minutes », « à l’instant » (jamais « depuis à l’instant »),
- * « depuis le 04/12/2026 14:00 » au-delà d'un jour.
- */
 export function formatSince(iso: string, now = Date.now()): string {
   const r = formatRelative(iso, now);
   if (r === 'à l’instant') return r;
@@ -27,7 +21,7 @@ export function formatSince(iso: string, now = Date.now()): string {
 }
 
 export function formatRelative(iso: string, now = Date.now()): string {
-  const seconds = (new Date(iso).getTime() - now) / 1000; // négatif = passé
+  const seconds = (new Date(iso).getTime() - now) / 1000;
   const abs = Math.abs(seconds);
   if (abs < 60) return 'à l’instant';
   if (abs < 3600) return RELATIVE.format(Math.round(seconds / 60), 'minute');

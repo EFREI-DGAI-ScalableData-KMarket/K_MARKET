@@ -4,13 +4,7 @@ import { Button, Notice, fieldClass } from '../../ui/ui';
 import { useUpdateStock, useWarehouseFill, type StockItem } from './api';
 import { capacityCheck } from './capacity';
 
-/**
- * Ajuster le stock d'un produit dans un entrepôt (réapprovisionnement, inventaire, correction).
- * La quantité saisie REMPLACE la quantité actuelle (PUT idempotent du service Stock).
- *
- * Ouverte depuis la fiche produit, elle-même un <dialog> avec son <form> : on la rend dans <body> (portail,
- * pas de <form> imbriqué) et on arrête la propagation de submit/close, que React fait remonter à la fiche.
- */
+// La quantité saisie remplace la quantité actuelle (PUT idempotent du service Stock).
 export function AdjustStockDialog({ item, onClose }: { item: StockItem; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const update = useUpdateStock();
@@ -24,7 +18,6 @@ export function AdjustStockDialog({ item, onClose }: { item: StockItem; onClose:
 
   const parsed = /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
   const delta = parsed === null ? null : parsed - item.quantity;
-  // Ouverte seulement pour admin et logistics, qui lisent le remplissage des entrepôts.
   const fill = useWarehouseFill(true);
   const capacity = capacityCheck(fill.data?.find((w) => w.id === item.warehouse_id), delta ?? 0);
 

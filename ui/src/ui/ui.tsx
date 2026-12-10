@@ -37,7 +37,6 @@ export function Notice({ tone = 'info', children }: { tone?: Tone; children: Rea
   return <div role={tone === 'bad' ? 'alert' : 'status'} className={`rounded-2xl px-4 py-3 text-sm font-medium ${TONES[tone]}`}>{children}</div>;
 }
 
-/** Classes communes des champs de formulaire : survol, focus et erreur visibles. */
 export const fieldClass =
   'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-ink transition-colors duration-150 ' +
   'hover:border-muted/60 focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/25 ' +
@@ -45,7 +44,6 @@ export const fieldClass =
 
 export type ToastData = { id: number; message: string; tone?: 'bad' | 'warn'; action?: { label: string; run: () => void } };
 
-/** Confirmation d'une action (enregistré, archivé…), avec une action d'annulation facultative. Disparaît après 6 s. */
 export function Toast({ toast, onDismiss, position = 'bottom' }: { toast: ToastData | null; onDismiss: () => void; position?: 'top' | 'bottom' }) {
   useEffect(() => {
     if (!toast) return;

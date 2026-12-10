@@ -26,25 +26,18 @@ const ACTION: Partial<Record<ShipmentStatus, string>> = { preparing: 'Marquer ex
 const DATE_TIME = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const when = (iso: string | null) => (iso ? DATE_TIME.format(new Date(iso)) : '—');
 
-/** Cartes du haut, comme l'onglet Commandes : ce qu'il reste à faire, puis ce qui est terminé. Un clic filtre la liste. */
 const CARDS: { status: ShipmentStatus; label: string; hint: string; dot: string }[] = [
   { status: 'preparing', label: 'À expédier', hint: 'en préparation : à remettre au transporteur', dot: 'bg-muted' },
   { status: 'shipped', label: 'En route', hint: 'chez le transporteur : à marquer livrées', dot: 'bg-info' },
   { status: 'delivered', label: 'Livrées', hint: 'terminées', dot: 'bg-ok' },
 ];
 
-/**
- * Expéditions (GET /shipments, les plus récentes d'abord), avec l'avancement du statut. Comptes, liste et filtres
- * viennent tous du service Stock : ils sont toujours d'accord. Un clic sur une ligne ouvre la commande (articles à
- * préparer, client, étapes). Sans le droit shipments.update (analyst), les boutons restent visibles mais grisés (D9).
- */
 export function ShipmentsTable() {
   const canAdvance = can(getRoles(), 'shipments.update');
   const [filter, setFilter] = useState<ShipmentFilter>({ warehouseId: null, status: null });
   const { warehouseId, status } = filter;
   const [orderId, setOrderId] = useState<number | null>(null);
   const closeOrder = useCallback(() => setOrderId(null), []);
-  // Un nouveau filtre repart de la première page.
   const filterKey = `${warehouseId}|${status}`;
   const [paging, setPaging] = useState({ key: filterKey, page: 0 });
   const page = paging.key === filterKey ? paging.page : 0;

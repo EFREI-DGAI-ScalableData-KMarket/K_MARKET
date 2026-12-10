@@ -8,14 +8,8 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * OpenAPI metadata and the Bearer-JWT security scheme used by Swagger UI.
- * Click "Authorize" in the UI and paste an {@code access_token} obtained from
- * auth-service ({@code POST /auth/login} on port 8005) to call the protected endpoints.
- */
 @Configuration
 public class OpenApiConfig {
-
     private static final String BEARER_SCHEME = "bearerAuth";
 
     @Bean

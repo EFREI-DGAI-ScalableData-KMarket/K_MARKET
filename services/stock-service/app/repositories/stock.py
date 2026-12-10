@@ -1,8 +1,3 @@
-"""Accès PostgreSQL (schéma inventory) du service Stock.
-
-Chaque méthode ouvre une connexion ; `with psycopg.connect(...)` valide la transaction
-en sortie de bloc, et l'annule si une exception est levée (tout ou rien).
-"""
 import uuid
 from datetime import datetime, timezone
 
@@ -15,16 +10,14 @@ from app.core.config import settings
 
 
 class NotFound(Exception):
-    """-> 404"""
+    pass
 
 
 class Conflict(Exception):
-    """-> 409"""
+    pass
 
 
 class InsufficientStock(Exception):
-    """-> 422, avec le détail par produit."""
-
     def __init__(self, details: list[dict]):
         super().__init__("Stock insuffisant")
         self.details = details
@@ -34,7 +27,7 @@ RESERVATION_COLS = "id, order_id, product_id, warehouse_id, quantity, status, cr
 SHIPMENT_COLS = "id, order_id, warehouse_id, status, created_at, shipped_at, delivered_at"
 NEXT_SHIPMENT_STATUS = {"preparing": "shipped", "shipped": "delivered"}
 
-# Topics Kafka (contrat : contracts/kafka-events.md). Clé = warehouse_id.
+# Clé = warehouse_id : les événements d'un entrepôt restent dans l'ordre.
 TOPIC_STOCK = "inventory.stock-changed"
 TOPIC_SHIPMENT = "inventory.shipment-status-changed"
 
@@ -73,14 +66,9 @@ class StockRepository:
     def _connect(self):
         return psycopg.connect(self.dsn, row_factory=dict_row)
 
-    #  OUTBOX (événements Kafka)
+    # Dans la transaction en cours : l'événement est validé ou annulé avec la modification.
     @staticmethod
     def _emit(conn, topic: str, warehouse_id: int, event_type: str, data: dict) -> None:
-        """Écrit l'événement dans inventory.outbox, DANS la transaction en cours.
-
-        Si la transaction est annulée, l'événement l'est aussi ; s'il est validé, le relais
-        (app/outbox_relay.py) le publiera dans Kafka, même si Kafka est arrêté à ce moment-là.
-        """
         payload = {"event_id": str(uuid.uuid4()), "event_type": event_type,
                    "occurred_at": datetime.now(timezone.utc).isoformat(), "warehouse_id": warehouse_id, **data}
         conn.execute("INSERT INTO inventory.outbox (topic, event_key, payload) VALUES (%s, %s, %s)",
@@ -88,7 +76,6 @@ class StockRepository:
 
     def _emit_stock_changed(self, conn, product_id: int, warehouse_id: int, delta: int, quantity: int,
                             reason: str, order_id: int | None = None) -> None:
-        """Ajoute le remplissage de l'entrepôt : le consommateur calcule le taux sans garder d'état."""
         fill = conn.execute("""
             SELECT w.capacity_units, COALESCE(SUM(s.quantity), 0)::int AS used_units
             FROM inventory.warehouses w LEFT JOIN inventory.stock s ON s.warehouse_id = w.id
@@ -103,7 +90,6 @@ class StockRepository:
             "shipment_id": shipment["id"], "order_id": shipment["order_id"],
             "status": shipment["status"], "previous_status": previous_status})
 
-    #  STOCK
     def get_stock_summary(self, product_id: int) -> dict:
         with self._connect() as conn:
             rows = conn.execute(STOCK_ITEM_SQL + " ORDER BY s.warehouse_id", (product_id,)).fetchall()
@@ -133,13 +119,11 @@ class StockRepository:
                 for pid, items in by_product.items()]
 
     def get_stock_summaries(self, product_ids: list[int]) -> list[dict]:
-        """Lecture groupée ; ordre de la demande, ids sans stock ignorés."""
         with self._connect() as conn:
             found = {s["product_id"]: s for s in self._summaries(conn, list(set(product_ids)))}
         return [found[i] for i in dict.fromkeys(product_ids) if i in found]
 
     def get_low_stock(self, threshold: int, limit: int) -> list[dict]:
-        """Produits dont le stock total (tous entrepôts) est <= threshold, du plus bas au plus haut."""
         with self._connect() as conn:
             ids = [r["product_id"] for r in conn.execute(
                 "SELECT product_id FROM inventory.stock GROUP BY product_id HAVING SUM(quantity) <= %s "
@@ -147,13 +131,9 @@ class StockRepository:
             found = {s["product_id"]: s for s in self._summaries(conn, ids)}
         return [found[i] for i in ids]
 
+    # Verrouille l'entrepôt : deux ajouts simultanés ne peuvent pas dépasser la capacité à eux deux.
     @staticmethod
     def _check_capacity(conn, warehouse_id: int, added: int) -> None:
-        """Refuse un ajout qui ferait dépasser la capacité de l'entrepôt (Conflict). Au-dessus de 90 %, l'ajout reste
-        permis : c'est le seuil d'alerte (saturation proche), pas la limite physique. Verrouille l'entrepôt jusqu'à la
-        fin de la transaction : deux ajouts simultanés ne peuvent pas dépasser la capacité à eux deux.
-        Seules les entrées manuelles passent ici : une réservation libérée (Saga) rend des unités qui étaient déjà
-        dans l'entrepôt, et une compensation ne doit jamais échouer."""
         cap = conn.execute("SELECT name, capacity_units FROM inventory.warehouses WHERE id = %s FOR UPDATE",
                            (warehouse_id,)).fetchone()
         if cap is None:
@@ -180,8 +160,6 @@ class StockRepository:
         return self.get_stock_item(product_id, warehouse_id)
 
     def set_quantity(self, product_id: int, warehouse_id: int, quantity: int) -> dict:
-        """Fixe la quantité disponible (réapprovisionnement, inventaire). Idempotent : même valeur, aucun événement.
-        Une hausse qui ferait dépasser la capacité de l'entrepôt est refusée (Conflict)."""
         with self._connect() as conn:
             current = conn.execute("SELECT quantity FROM inventory.stock WHERE product_id = %s AND warehouse_id = %s "
                                    "FOR UPDATE", (product_id, warehouse_id)).fetchone()
@@ -197,13 +175,6 @@ class StockRepository:
         return self.get_stock_item(product_id, warehouse_id)
 
     def delete_product_stock(self, product_id: int) -> int:
-        """Supprime toutes les lignes de stock d'un produit (suppression du produit au catalogue).
-
-        Refusé (Conflict) si une réservation est en cours pour ce produit : une commande l'utilise.
-        Un événement stock_changed (reason « removal ») par entrepôt, émis APRÈS la suppression pour
-        que le remplissage publié soit le nouveau. Idempotent : sans ligne, rien à faire.
-        Renvoie le nombre de lignes supprimées.
-        """
         with self._connect() as conn:
             # Verrouille les lignes de stock du produit : une réservation simultanée attend la fin de la suppression.
             conn.execute("SELECT 1 FROM inventory.stock WHERE product_id = %s FOR UPDATE", (product_id,))
@@ -216,7 +187,6 @@ class StockRepository:
                 self._emit_stock_changed(conn, product_id, row["warehouse_id"], -row["quantity"], 0, "removal")
         return len(removed)
 
-    #  RÉSERVATIONS (Saga)
     def _reservations(self, conn, order_id: int, product_id: int | None = None, lock: bool = False) -> list[dict]:
         sql = f"SELECT {RESERVATION_COLS} FROM inventory.reservations WHERE order_id = %s"
         params = [order_id]
@@ -226,8 +196,8 @@ class StockRepository:
         sql += " ORDER BY id" + (" FOR UPDATE" if lock else "")
         return conn.execute(sql, params).fetchall()
 
+    # Tout ou rien. Rejeu pour une commande déjà réservée : renvoie l'existant sans décrémenter.
     def reserve_stock(self, order_id: int, items: list[tuple[int, int]]) -> list[dict]:
-        """Tout ou rien. Rejeu pour une commande déjà réservée : renvoie l'existant sans rien décrémenter."""
         wanted: dict[int, int] = {}
         for product_id, quantity in items:                 # même produit sur deux lignes -> une seule réservation
             wanted[product_id] = wanted.get(product_id, 0) + quantity
@@ -297,7 +267,6 @@ class StockRepository:
                              "WHERE id = ANY(%s)", ([r["id"] for r in to_release],))
             return self._reservations(conn, order_id, product_id)
 
-    #  ENTREPÔTS
     def get_warehouses(self) -> list[dict]:
         with self._connect() as conn:
             rows = conn.execute("""
@@ -318,7 +287,6 @@ class StockRepository:
             return conn.execute("SELECT id, name FROM inventory.warehouses ORDER BY id").fetchall()
 
 
-    #  EXPÉDITIONS
     def get_shipments(self, warehouse_id: int | None, status: str | None, limit: int, offset: int) -> dict:
         where, params = [], []
         if warehouse_id is not None:
@@ -336,12 +304,6 @@ class StockRepository:
         return {"items": items, "total": total}
 
     def create_shipment(self, order_id: int, warehouse_id: int | None) -> dict:
-        """Crée l'expédition d'une commande, au statut preparing.
-
-        Sans warehouse_id (appel d'orders-service), l'entrepôt est celui qui porte le plus d'unités
-        réservées pour la commande (réservations non libérées ; à égalité, le plus petit id).
-        409 si la commande a déjà une expédition : orders-service le traite comme « déjà fait ».
-        """
         with self._connect() as conn:
             if conn.execute("SELECT 1 FROM inventory.shipments WHERE order_id = %s", (order_id,)).fetchone():
                 raise Conflict("Une expédition existe déjà pour cette commande")

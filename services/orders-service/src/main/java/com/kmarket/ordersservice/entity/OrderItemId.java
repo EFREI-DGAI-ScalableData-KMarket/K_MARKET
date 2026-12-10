@@ -4,12 +4,7 @@ import java.io.Serializable;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
-/**
- * Composite primary key of {@link OrderItem} ({@code id} + {@code order_created_at}),
- * required because {@code orders.order_items} is range-partitioned on {@code order_created_at}.
- */
 public class OrderItemId implements Serializable {
-
     private Integer id;
     private OffsetDateTime orderCreatedAt;
 

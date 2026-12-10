@@ -1,0 +1,260 @@
+import json
+import os
+import logging
+from datetime import datetime, timezone
+
+from pyspark.sql import SparkSession, Window, functions as F
+from delta import configure_spark_with_delta_pip
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("staging-to-curated")
+
+BUCKET = os.getenv("MINIO_BUCKET", "kmarket-lake")
+ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
+ACCESS_KEY = os.environ["MINIO_ACCESS_KEY"]
+SECRET_KEY = os.environ["MINIO_SECRET_KEY"]
+
+ROOT = f"s3a://{BUCKET}"
+
+
+def create_spark():
+    builder = (
+        SparkSession.builder
+        .appName("KMarket-Staging-To-Curated")
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config(
+            "spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+        )
+        .config("spark.hadoop.fs.s3a.endpoint", ENDPOINT)
+        .config("spark.hadoop.fs.s3a.access.key", ACCESS_KEY)
+        .config("spark.hadoop.fs.s3a.secret.key", SECRET_KEY)
+        .config("spark.hadoop.fs.s3a.path.style.access", "true")
+        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
+        .config(
+            "spark.hadoop.fs.s3a.aws.credentials.provider",
+            "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider"
+        )
+        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
+        .config("spark.databricks.delta.schema.autoMerge.enabled", "true")
+    )
+    
+    return configure_spark_with_delta_pip(builder).getOrCreate()
+
+
+def read_staging_delta(spark, source, dataset):
+    path = f"{ROOT}/staging/{source}/{dataset}"
+    try:
+        return spark.read.format("delta").load(path)
+    except Exception as e:
+        log.warning("Impossible de lire staging/%s/%s : %s", source, dataset, e)
+        return None
+
+
+def process_orders(spark, orders_df):
+    if orders_df is None:
+        log.warning("Aucune commande à traiter")
+        return None
+
+    curated = orders_df.select(
+        F.col("id").alias("order_id"),
+        "customer_id",
+        "status",
+        "total_cents",
+        F.col("created_at").cast("timestamp").alias("created_at"),
+        F.col("updated_at").cast("timestamp").alias("updated_at"),
+        # Date de paiement : déduite du passage au statut paid.
+        F.when(F.col("status") == "paid", F.col("updated_at"))
+         .otherwise(F.lit(None))
+         .cast("timestamp")
+         .alias("paid_at")
+    ).withColumn(
+        "_curated_at", F.current_timestamp()
+    )
+
+    window = F.row_number().over(
+        Window.partitionBy("order_id").orderBy(F.col("updated_at").desc())
+    )
+    curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
+
+    output_path = f"{ROOT}/curated/orders"
+    curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    
+    count = curated.count()
+    log.info("Curated orders : %d lignes", count)
+    return count
+
+
+def process_order_items(spark, items_df, orders_df):
+    if items_df is None:
+        log.warning("Aucune ligne de commande à traiter")
+        return None
+
+    curated = items_df.select(
+        F.col("id").alias("order_item_id"),
+        "order_id",
+        "product_id",
+        "product_name",
+        "quantity",
+        "unit_price_cents",
+        (F.col("quantity") * F.col("unit_price_cents")).alias("line_total_cents"),
+        F.col("order_created_at").cast("timestamp").alias("order_created_at")
+    ).withColumn(
+        "_curated_at", F.current_timestamp()
+    )
+
+    window = F.row_number().over(
+        Window.partitionBy("order_item_id").orderBy(F.col("order_created_at").desc())
+    )
+    curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
+
+    output_path = f"{ROOT}/curated/order_items"
+    curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    
+    count = curated.count()
+    log.info("Curated order_items : %d lignes", count)
+    return count
+
+
+def process_customers(spark, customers_df):
+    if customers_df is None:
+        log.warning("Aucun client à traiter")
+        return None
+
+    curated = customers_df.select(
+        F.col("id").alias("customer_id"),
+        "name",
+        "email_pseudonym",
+        F.col("created_at").cast("timestamp").alias("created_at")
+    ).withColumn(
+        "_curated_at", F.current_timestamp()
+    )
+
+    window = F.row_number().over(
+        Window.partitionBy("customer_id").orderBy(F.col("created_at").desc())
+    )
+    curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
+
+    output_path = f"{ROOT}/curated/customers"
+    curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    
+    count = curated.count()
+    log.info("Curated customers : %d lignes", count)
+    return count
+
+
+# Sert à enrichir, jamais à remplacer le prix historique d'une ligne de commande.
+def process_products(spark, products_df):
+    if products_df is None:
+        log.warning("Aucun produit à traiter")
+        return None
+
+    curated = products_df.select(
+        "product_id",
+        "name",
+        "category",
+        "price_cents",
+        "status",
+        F.col("tags").alias("tags"),
+        "description",
+        F.col("indexed_at").cast("timestamp").alias("indexed_at")
+    ).withColumn(
+        "_curated_at", F.current_timestamp()
+    )
+
+    window = F.row_number().over(
+        Window.partitionBy("product_id").orderBy(F.col("indexed_at").desc())
+    )
+    curated = curated.withColumn("_rn", window).filter(F.col("_rn") == 1).drop("_rn")
+
+    output_path = f"{ROOT}/curated/products"
+    curated.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(output_path)
+    
+    count = curated.count()
+    log.info("Curated products : %d lignes", count)
+    return count
+
+
+def validate_consistency(spark):
+    issues = []
+    
+    try:
+        orders = spark.read.format("delta").load(f"{ROOT}/curated/orders")
+        items = spark.read.format("delta").load(f"{ROOT}/curated/order_items")
+        customers = spark.read.format("delta").load(f"{ROOT}/curated/customers")
+        
+        orphan_items = items.join(
+            orders, items.order_id == orders.order_id, "left_anti"
+        ).count()
+        if orphan_items > 0:
+            issues.append(f"order_items with invalid order_id: {orphan_items}")
+        
+        orphan_orders = orders.join(
+            customers, orders.customer_id == customers.customer_id, "left_anti"
+        ).count()
+        if orphan_orders > 0:
+            issues.append(f"orders with invalid customer_id: {orphan_orders}")
+        
+    except Exception as e:
+        log.warning("Échec du contrôle de cohérence : %s", e)
+        issues.append(f"Consistency check error: {e}")
+    
+    if issues:
+        for issue in issues:
+            log.warning("Incohérence : %s", issue)
+    else:
+        log.info("Contrôles de cohérence réussis")
+    
+    return issues
+
+
+def write_curation_report(spark, run_id, counts, issues):
+    report_path = f"{ROOT}/curated/_reports/run_id={run_id}"
+    
+    report = {
+        "run_id": run_id,
+        "curated_at": datetime.now(timezone.utc).isoformat(),
+        "counts": counts,
+        "consistency_issues": issues,
+        "status": "success" if not issues else "warning"
+    }
+    
+    # Lu depuis une chaîne JSON : createDataFrame ne sait pas typer une liste vide ou des valeurs toutes à None
+    # (CANNOT_DETERMINE_TYPE), alors que le lecteur JSON les accepte.
+    report_df = spark.read.json(spark.sparkContext.parallelize([json.dumps(report, default=str)]))
+    report_df.coalesce(1).write.mode("overwrite").json(report_path)
+    log.info("Rapport curated écrit dans %s", report_path)
+
+
+def main():
+    spark = create_spark()
+    spark.sparkContext.setLogLevel("WARN")
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")[:-3] + "Z"
+    log.info("Début de staging → curated : run_id=%s", run_id)
+
+    try:
+        orders_df = read_staging_delta(spark, "orders", "orders")
+        items_df = read_staging_delta(spark, "orders", "order_items")
+        customers_df = read_staging_delta(spark, "orders", "customers")
+        products_df = read_staging_delta(spark, "catalog", "products")
+
+        counts = {}
+
+        counts["orders"] = process_orders(spark, orders_df)
+        counts["order_items"] = process_order_items(spark, items_df, orders_df)
+        counts["customers"] = process_customers(spark, customers_df)
+        counts["products"] = process_products(spark, products_df)
+
+        issues = validate_consistency(spark)
+
+        write_curation_report(spark, run_id, counts, issues)
+
+        log.info("Staging → curated terminé")
+
+    finally:
+        spark.stop()
+
+
+if __name__ == "__main__":
+    main()

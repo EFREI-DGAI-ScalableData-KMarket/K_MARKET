@@ -20,10 +20,6 @@ import { CartPage } from '../features/shop/CartPage';
 import { ShopLoginPage } from '../features/shop/ShopLoginPage';
 import { MyOrderPage, MyOrdersPage } from '../features/shop/MyOrdersPage';
 
-/**
- * Espace de gestion : session valide (au besoin renouvelée) ET rôle de l'équipe.
- * Sans session : page de connexion. Compte client (customer) : déconnecté et renvoyé vers la connexion avec une explication.
- */
 async function requireSession({ request }: LoaderFunctionArgs) {
   if (await ensureSession()) {
     if (isInternal(getRoles())) return null;
@@ -34,21 +30,16 @@ async function requireSession({ request }: LoaderFunctionArgs) {
   throw redirect(`${GESTION_LOGIN}?next=${encodeURIComponent(url.pathname + url.search)}`);
 }
 
-/** Déjà connecté avec un compte de l'équipe : pas besoin de la page de connexion. */
 async function skipIfLoggedIn() {
   return (await ensureSession()) && isInternal(getRoles()) ? redirect(GESTION) : null;
 }
 
-/**
- * Boutique : reprend la session du client s'il y en a une (refresh token en sessionStorage), sans jamais bloquer.
- * Sans refresh token, aucun appel réseau : le visiteur reste anonyme.
- */
+// Sans refresh token, aucun appel réseau : le visiteur reste anonyme.
 async function restoreSession() {
   await ensureSession();
   return null;
 }
 
-/** Client déjà connecté : pas besoin de la page de connexion, retour à la page demandée. */
 async function skipIfCustomer({ request }: LoaderFunctionArgs) {
   if ((await ensureSession()) && getRoles().includes('customer')) {
     throw redirect(safeShopNext(new URL(request.url).searchParams.get('next')));
@@ -56,21 +47,18 @@ async function skipIfCustomer({ request }: LoaderFunctionArgs) {
   return null;
 }
 
-/** Pages du compte client : connexion client obligatoire, puis retour à la page demandée. */
 async function requireCustomer({ request }: LoaderFunctionArgs) {
   if ((await ensureSession()) && getRoles().includes('customer')) return null;
   const url = new URL(request.url);
   throw redirect(`${SHOP_LOGIN}?next=${encodeURIComponent(url.pathname + url.search)}`);
 }
 
-/** Onglet réservé : la page s'affiche seulement si le rôle y a droit (le lien du menu, lui, est grisé). */
 function guard(tab: Tab, page: ReactElement) {
   const Guarded = () => (canTab(getRoles(), tab) ? page : <AccessDenied tab={tab} />);
   return <Guarded />;
 }
 
 export const router = createBrowserRouter([
-  // Boutique publique (D9) : sans connexion ; lecture publique du catalogue (D8).
   {
     path: '/',
     element: <ShopLayout />,

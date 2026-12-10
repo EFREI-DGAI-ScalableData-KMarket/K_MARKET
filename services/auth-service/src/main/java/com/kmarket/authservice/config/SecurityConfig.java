@@ -15,11 +15,11 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import java.util.UUID;
+import java.io.IOException;
 
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
-
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -32,18 +32,14 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Public endpoints (context-path /v1 is stripped from these matchers)
                         .requestMatchers("/health", "/auth/login", "/auth/refresh", "/auth/token","/auth/verify").permitAll()
                         // Lu par Prometheus sur le réseau Docker ; la gateway ne route pas /v1/actuator.
                         .requestMatchers("/actuator/prometheus").permitAll()
-                        // Swagger UI + OpenAPI docs
                         .requestMatchers(
                                 "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs/**",
                                 "/swagger-resources/**", "/webjars/**").permitAll()
-                        // Only admins may create accounts and manage users/roles/keys
                         .requestMatchers("/admin/**").hasRole("admin")
-                        // Everything else needs a valid JWT
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authEx) ->
@@ -57,9 +53,8 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Writes an {@code Error}-schema JSON body without pulling in Jackson on the main classpath. */
     private void writeError(HttpServletResponse response, int status, String code, String message)
-            throws java.io.IOException {
+            throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         String body = """

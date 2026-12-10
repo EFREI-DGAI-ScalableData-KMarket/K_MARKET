@@ -20,13 +20,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.http.HttpMethod.POST;
 
-/**
- * Unit tests for {@link CatalogGraphQlClient}: the GraphQL {@code productsByIds} response
- * is mapped correctly (active vs inactive, prices, names), the orders {@code service_account}
- * token is attached (not a forwarded user JWT), and failures surface as 502.
- */
 class CatalogGraphQlClientTest {
-
     private static final String BASE_URL = "http://catalog-service:8004/v1/catalog";
 
     private CatalogGraphQlClient newClient(MockRestServiceServer[] serverHolder) {
@@ -102,12 +96,10 @@ class CatalogGraphQlClientTest {
         MockRestServiceServer[] holder = new MockRestServiceServer[1];
         CatalogGraphQlClient client = newClient(holder);
 
-        // No server expectation set: a call would fail. An empty id set must not hit the network.
         assertThat(client.fetchByIds(List.of())).isEmpty();
         holder[0].verify();
     }
 
-    /** Minimal {@link ServiceTokenProvider} returning a fixed token (no HTTP). */
     private static final class FixedTokenProvider extends ServiceTokenProvider {
         private final String token;
 

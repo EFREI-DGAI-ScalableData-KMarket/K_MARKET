@@ -1,12 +1,7 @@
 import type { Role } from './auth';
 
-/**
- * Matrice des droits côté écran (D3, D9, D10), reprise des contrats des services.
- * Sert à griser ce qu'un rôle ne peut pas faire et à afficher la matrice dans « Accès & rôles » :
- * une seule source pour les deux. Le refus réel vient toujours de l'API (401 / 403).
- */
+// Sert à griser l'écran et à afficher la matrice des droits ; le refus réel vient toujours de l'API.
 
-/** Rôles de l'équipe : les seuls admis dans le back-office (customer et service_account n'y entrent pas). */
 export const INTERNAL_ROLES = ['admin', 'catalog_manager', 'analyst', 'logistics'] as const satisfies readonly Role[];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -18,13 +13,11 @@ export const ROLE_LABELS: Record<Role, string> = {
   service_account: 'Compte technique',
 };
 
-/** Onglets du back-office (matrice validée le 19/11, identique à la maquette du cours). */
 export const TAB_ACCESS = {
   overview: ['admin', 'catalog_manager', 'analyst', 'logistics'],
   orders: ['admin', 'analyst', 'logistics'],
   catalog: ['admin', 'catalog_manager', 'analyst', 'logistics'],
   logistics: ['admin', 'analyst', 'logistics'],
-  // Tâches planifiées et catalogue du lake : exploitation et BI (comme GET /v1/dashboard/data-catalog).
   data: ['admin', 'analyst'],
   observability: ['admin', 'analyst'],
   access: ['admin'],
@@ -42,7 +35,6 @@ export const TAB_LABELS: Record<Tab, string> = {
   access: 'Accès & rôles',
 };
 
-/** Actions à l'intérieur des onglets. */
 const RULES = {
   'catalog.write': ['admin', 'catalog_manager'],
   'stock.update': ['admin', 'logistics'],
@@ -78,17 +70,14 @@ export function canTab(roles: Role[], tab: Tab): boolean {
   return roles.some((r) => (TAB_ACCESS[tab] as Role[]).includes(r));
 }
 
-/** Vrai si le compte a au moins un rôle de l'équipe (accès au back-office). */
 export function isInternal(roles: Role[]): boolean {
   return roles.some((r) => (INTERNAL_ROLES as readonly Role[]).includes(r));
 }
 
-/** Rôles qui ont le droit, pour le survol d'un élément grisé : « Réservé à : admin, logistics ». */
 export function reservedTo(key: Tab | Permission): string {
   return `Réservé à : ${allowedRoles(key).join(', ')}`;
 }
 
-/** Pour la matrice : le rôle a-t-il ce droit ? */
 export function roleHas(role: Role, key: Tab | Permission): boolean {
   return allowedRoles(key).includes(role);
 }

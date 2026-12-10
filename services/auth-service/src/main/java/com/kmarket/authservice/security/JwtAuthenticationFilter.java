@@ -18,13 +18,8 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Reads the {@code Authorization: Bearer <jwt>} header, validates the token and
- * populates the Spring Security context. Roles become {@code ROLE_*} authorities.
- */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
-
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
@@ -45,7 +40,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     @NonNull HttpServletResponse response,
                                     @NonNull FilterChain filterChain)
             throws ServletException, IOException {
-
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith(BEARER_PREFIX)) {
             String token = header.substring(BEARER_PREFIX.length());

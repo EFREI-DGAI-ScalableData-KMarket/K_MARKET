@@ -13,17 +13,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResilientPaymentClientTest {
-
     private final AtomicInteger captureCalls = new AtomicInteger();
 
     private final PaymentClient delegate = new PaymentClient() {
-
         @Override
         public PaymentOutcome capture(
                 int orderId,
                 long amountCents,
                 String idempotencyKey) {
-
             captureCalls.incrementAndGet();
             return PaymentOutcome.UNCERTAIN;
         }
@@ -89,14 +86,12 @@ class ResilientPaymentClientTest {
                 newBulkhead()
         );
 
-        // Two unsuccessful logical calls.
         client.capture(7, 1000, "payment-order-7");
         client.capture(8, 1000, "payment-order-8");
 
         assertEquals(CircuitBreaker.State.OPEN, breaker.getState());
         assertEquals(2, captureCalls.get());
 
-        // Breaker OPEN -> no third downstream call.
         var result = client.capture(9, 1000, "payment-order-9");
 
         assertEquals(PaymentOutcome.UNCERTAIN, result);

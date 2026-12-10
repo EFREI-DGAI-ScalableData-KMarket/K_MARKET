@@ -1,36 +1,14 @@
 package com.kmarket.ordersservice.client;
 
+import com.kmarket.ordersservice.exception.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 import java.util.Map;
 
-/**
- * Real {@link PaymentClient} backed by the Payment service REST API
- * ({@code POST /payments}, {@code GET /payments/{order_id}}).
- *
- * <p>Authenticates with a {@code service_account} JWT from {@link ServiceTokenProvider}
- * (the payment endpoints are restricted to {@code service_account}/{@code admin}). The
- * capture result is classified into a {@link PaymentOutcome}:</p>
- * <ul>
- *   <li>HTTP 201 → {@link PaymentOutcome#SUCCEEDED} (first capture).</li>
- *   <li>HTTP 409 → a payment already exists for this idempotency key (a safe retry after a
- *       lost response). The real outcome is recovered with {@link #lookup(int)} rather than
- *       charging again.</li>
- *   <li>HTTP 422 → {@link PaymentOutcome#DECLINED} (definitive business decline).</li>
- *   <li>timeout / transport error / any other status → {@link PaymentOutcome#UNCERTAIN}:
- *       the payment may or may not have been applied, so the order stays recoverable
- *       rather than being treated as failed.</li>
- * </ul>
- *
- * <p>The same request fields and status codes as the Payment contract are used; the
- * currency is always {@code EUR} (the only contract-allowed value).</p>
- */
 public class PaymentRestClient implements PaymentClient {
-
     private static final Logger log = LoggerFactory.getLogger(PaymentRestClient.class);
 
     private static final String CURRENCY_EUR = "EUR";
@@ -51,14 +29,12 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
-            // Could not even authenticate: nothing was charged. Uncertain so the order is
-            // reconciled rather than silently failed.
-            log.warn("Payment capture for order {} aborted: no service token", orderId, ex);
+        } catch (ApiException ex) {
+            // Sans jeton, rien n'a été débité ; UNCERTAIN pour que la commande soit réconciliée.
+            log.warn("Encaissement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
 
-        // amount_cents is an integer in the contract; order totals are capped to Integer range.
         Map<String, Object> body = Map.of(
                 "order_id", orderId,
                 "amount_cents", (int) amountCents,
@@ -71,33 +47,23 @@ public class PaymentRestClient implements PaymentClient {
                     .header("Authorization", "Bearer " + token)
                     .header("Idempotency-Key", idempotencyKey)
                     .body(body)
-                    .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status == HttpStatus.CREATED) {
-                            return PaymentOutcome.SUCCEEDED;
-                        }
-                        if (status == HttpStatus.CONFLICT) {
-                            // Idempotency-Key already used (retry after a lost response).
-                            // Recover the real outcome instead of charging again.
-                            log.info("Payment capture for order {} got 409 (already exists); recovering via lookup",
-                                    orderId);
+                    .exchange((request, response) -> switch (response.getStatusCode().value()) {
+                        case 201 -> PaymentOutcome.SUCCEEDED;
+                        case 422 -> PaymentOutcome.DECLINED;
+                        case 409 -> {
+                            // Clé déjà utilisée (relance après une réponse perdue) : on relit le paiement au lieu de débiter à nouveau.
+                            log.info("Encaissement de la commande {} : 409 (déjà fait), relecture du paiement", orderId);
                             PaymentOutcome recovered = lookup(orderId);
-                            // capture ne renvoie que SUCCEEDED / DECLINED / UNCERTAIN : un 409 sans paiement
-                            // retrouvé reste une issue inconnue.
-                            return recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
+                            yield recovered == PaymentOutcome.NOT_FOUND ? PaymentOutcome.UNCERTAIN : recovered;
                         }
-                        if (status == HttpStatus.UNPROCESSABLE_CONTENT) {
-                            return PaymentOutcome.DECLINED;
+                        default -> {
+                            log.warn("Encaissement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
+                            yield PaymentOutcome.UNCERTAIN;
                         }
-                        // 401/403/404/5xx etc.: outcome unknown w.r.t. whether the charge was applied.
-                        log.warn("Payment capture for order {} returned unexpected status {}",
-                                orderId, response.getStatusCode());
-                        return PaymentOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            // Connect/read timeout or any transport failure: the request may or may not have
-            // been processed by Payment — uncertain, needs reconciliation (NOT declined).
-            log.warn("Payment capture for order {} failed (treated as UNCERTAIN)", orderId, ex);
+            // Timeout ou erreur réseau : le paiement a peut-être eu lieu, ce n'est pas un refus.
+            log.warn("Échec de l'encaissement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
     }
@@ -107,8 +73,8 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
-            log.warn("Payment lookup for order {} aborted: no service token", orderId, ex);
+        } catch (ApiException ex) {
+            log.warn("Lecture du paiement de la commande {} annulée : pas de jeton de service", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
 
@@ -116,21 +82,16 @@ public class PaymentRestClient implements PaymentClient {
             return restClient.get()
                     .uri("/payments/{orderId}", orderId)
                     .header("Authorization", "Bearer " + token)
-                    .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status == HttpStatus.OK) {
-                            return classify(readStatus(response.bodyTo(Map.class)), orderId);
+                    .exchange((request, response) -> switch (response.getStatusCode().value()) {
+                        case 200 -> classify(readStatus(response.bodyTo(Map.class)), orderId);
+                        case 404 -> PaymentOutcome.NOT_FOUND;
+                        default -> {
+                            log.warn("Lecture du paiement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
+                            yield PaymentOutcome.UNCERTAIN;
                         }
-                        if (status == HttpStatus.NOT_FOUND) {
-                            // No payment recorded: the capture never reached the service.
-                            return PaymentOutcome.NOT_FOUND;
-                        }
-                        log.warn("Payment lookup for order {} returned unexpected status {}",
-                                orderId, response.getStatusCode());
-                        return PaymentOutcome.UNCERTAIN;
                     });
         } catch (Exception ex) {
-            log.warn("Payment lookup for order {} failed (treated as UNCERTAIN)", orderId, ex);
+            log.warn("Échec de la lecture du paiement de la commande {} (traité comme UNCERTAIN)", orderId, ex);
             return PaymentOutcome.UNCERTAIN;
         }
     }
@@ -140,8 +101,8 @@ public class PaymentRestClient implements PaymentClient {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
-            log.warn("Payment refund for order {} aborted: no service token", orderId, ex);
+        } catch (ApiException ex) {
+            log.warn("Remboursement de la commande {} annulé : pas de jeton de service", orderId, ex);
             return false;
         }
 
@@ -150,22 +111,16 @@ public class PaymentRestClient implements PaymentClient {
                     .uri("/payments/{orderId}/refund", orderId)
                     .header("Authorization", "Bearer " + token)
                     .exchange((request, response) -> {
-                        HttpStatus status = HttpStatus.resolve(response.getStatusCode().value());
-                        if (status != null && status.is2xxSuccessful()) {
+                        int code = response.getStatusCode().value();
+                        // 409 / 404 : déjà remboursé ou jamais payé, plus rien à compenser.
+                        if (response.getStatusCode().is2xxSuccessful() || code == 409 || code == 404) {
                             return true;
                         }
-                        if (status == HttpStatus.CONFLICT || status == HttpStatus.NOT_FOUND) {
-                            // Already refunded / never payable: nothing more to compensate.
-                            log.info("Payment refund for order {} returned {} (treated as already compensated)",
-                                    orderId, response.getStatusCode());
-                            return true;
-                        }
-                        log.warn("Payment refund for order {} returned unexpected status {}",
-                                orderId, response.getStatusCode());
+                        log.warn("Remboursement de la commande {} : statut inattendu {}", orderId, response.getStatusCode());
                         return false;
                     });
         } catch (Exception ex) {
-            log.warn("Payment refund for order {} failed (uncertain, needs reconciliation)", orderId, ex);
+            log.warn("Échec du remboursement de la commande {} (issue inconnue, à réconcilier)", orderId, ex);
             return false;
         }
     }
@@ -178,17 +133,14 @@ public class PaymentRestClient implements PaymentClient {
         return status instanceof String s ? s : null;
     }
 
-    /** Maps a persisted payment {@code status} to an outcome. */
     private PaymentOutcome classify(String paymentStatus, int orderId) {
         if (STATUS_SUCCEEDED.equals(paymentStatus) || STATUS_REFUNDED.equals(paymentStatus)) {
-            // 'refunded' implies a prior successful capture; treat the capture as succeeded.
             return PaymentOutcome.SUCCEEDED;
         }
         if (STATUS_FAILED.equals(paymentStatus)) {
             return PaymentOutcome.DECLINED;
         }
-        // 'pending' or unknown: still uncertain.
-        log.warn("Payment lookup for order {} returned non-terminal status '{}'", orderId, paymentStatus);
+        log.warn("Paiement de la commande {} encore en cours : '{}'", orderId, paymentStatus);
         return PaymentOutcome.UNCERTAIN;
     }
 }

@@ -1,7 +1,3 @@
-"""Vérification du JWT émis par auth-api (HS256, secret partagé JWT_SECRET, claim `roles`).
-
-Chaque refus (401 ou 403) est journalisé avec la date, l'utilisateur et l'action demandée (exigence du sujet).
-"""
 import logging
 
 import jwt
@@ -22,8 +18,6 @@ def _deny(status: int, message: str, request: Request, claims: dict | None = Non
 
 
 def require_roles(*allowed: str):
-    """Dépendance FastAPI : 401 si le jeton est absent ou invalide, 403 si aucun rôle autorisé."""
-
     def checker(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> dict:
         if cred is None:
             _deny(401, "Jeton absent", request)

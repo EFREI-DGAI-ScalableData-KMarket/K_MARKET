@@ -48,7 +48,7 @@ describe('errorResult : étape de la saga en cause', () => {
     const unknown = errorResult(new ApiError(502, 'UPSTREAM_ERROR', ''));
     expect(unknown.reason).toBe('unknown');
     expect(unknown.retry).toBe(true);
-    expect(errorResult(new TypeError('Failed to fetch')).reason).toBe('unknown');   // réseau coupé
+    expect(errorResult(new TypeError('Failed to fetch')).reason).toBe('unknown');
     expect(errorResult(new ApiError(400, 'BAD_REQUEST', 'x')).reason).toBe('other');
   });
 });

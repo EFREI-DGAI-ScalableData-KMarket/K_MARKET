@@ -1,4 +1,3 @@
-"""Accès MongoDB (collection catalog) du service Catalogue."""
 import json
 from datetime import datetime, timezone
 
@@ -16,12 +15,8 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+# Code 121 : document refusé par le validator $jsonSchema (ex. Livre sans ISBN).
 def _validation_error(e: OperationFailure):
-    """Code 121 = document refusé par le validator $jsonSchema (ex. Livre sans ISBN).
-
-    insert lève WriteError, findAndModify lève OperationFailure (classe mère) : on attrape la seconde.
-    Le détail contient des types BSON (ObjectId…) : json_util les rend sérialisables en JSON.
-    """
     if e.code == 121:
         rules = ((e.details or {}).get("errInfo") or {}).get("details")
         return gql_error("VALIDATION_ERROR", "Produit refusé par le schéma de sa catégorie",
@@ -34,7 +29,6 @@ class CatalogService:
         self.db = db if db is not None else MongoClient(settings.mongo_uri)[settings.mongo_db]
         self.catalog = self.db["catalog"]
 
-    # -- lecture
     def list_products(self, flt, limit: int, offset: int) -> tuple[list[dict], int]:
         if not 1 <= limit <= MAX_PAGE or offset < 0:
             raise gql_error("VALIDATION_ERROR", f"limit doit être entre 1 et {MAX_PAGE}, offset >= 0")
@@ -69,7 +63,6 @@ class CatalogService:
         by_id = {d["product_id"]: d for d in self.catalog.find({"product_id": {"$in": ids}})}
         return [by_id[i] for i in dict.fromkeys(ids) if i in by_id]       # ordre de la demande, sans doublon
 
-    # -- écriture
     def _next_product_id(self) -> int:
         counter = self.db["counters"].find_one_and_update(
             {"_id": "product_id"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
@@ -88,8 +81,6 @@ class CatalogService:
         return doc
 
     def delete_product(self, product_id: int) -> None:
-        """Compensation (stock initial refusé) et deleteProduct. Un produit déjà commandé s'archive :
-        deleteProduct le vérifie auprès du service Commandes avant d'appeler cette méthode."""
         self.catalog.delete_one({"product_id": product_id})
 
     def update_product(self, product_id: int, changes: dict, unset: list[str]) -> dict:

@@ -1,10 +1,6 @@
-# KMarket — démarrage : `make up` (ou `docker compose up -d --build`)
+# KMarket : `make up-all` lance toute la plateforme.
 # Les scripts de data/postgres et data/mongo ne s'exécutent qu'au PREMIER démarrage (volume vide).
-# Pour tout réinitialiser : `make reset`.
-#
-# Ports (alignés sur les contrats) :
-#   gateway 8000 · orders 8001 · stock 8002 · payments 8003 · catalog 8004 · auth 8005
-#   dashboard Traefik 8082 · kafka-ui 8080 · spark UI 8081 · minio 9000/9001
+# Pour tout réinitialiser : `make reset-all`.
 
 services:
   postgres:
@@ -14,14 +10,12 @@ services:
       POSTGRES_DB: kmarket
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?voir .env}
-      # lus par data/postgres/08_roles.sh
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?voir .env}
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?voir .env}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?voir .env}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?voir .env}
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?voir .env}
       DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?voir .env}
-    command: ["postgres", "-c", "wal_level=logical"]   # prêt pour un CDC (Debezium) plus tard
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -47,7 +41,7 @@ services:
     ports:
       - "127.0.0.1:27017:27017"
     volumes:
-      - mongodata:/data/db          # dossier de données de l'image mongo
+      - mongodata:/data/db
       - ./data/mongo:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.adminCommand('ping').ok"]
@@ -74,7 +68,6 @@ services:
     command: ["--orders", "${SEED_ORDERS:-20000}"]
     restart: "no"
 
-  # Service Stock (REST)
   stock-service:
     build: ./services/stock-service
     container_name: stock-service
@@ -98,8 +91,8 @@ services:
       BATCH_EXPORT_ENABLED: "true"
       WAREHOUSES_EXPORT_HOUR_UTC: "2"
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: stock-export
+      MINIO_SECRET_KEY: ${MINIO_STOCK_EXPORT_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8002:8002"
@@ -107,7 +100,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # API de la Vue d'ensemble (REST, FastAPI) : lit le schéma analytics écrit par le job Spark temps réel.
   dashboard-service:
     build: ./services/dashboard-service
     container_name: dashboard-service
@@ -119,12 +111,11 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       JWT_SECRET: ${JWT_SECRET:?voir .env}
-      # Historique des KPI dans le lake (consumption/sales_hourly). MinIO n'a qu'un compte (root) pour l'instant :
-      # à remplacer par un compte en lecture seule. Lake arrêté : la Vue d'ensemble s'affiche sans comparaison.
+      # Lake arrêté : la Vue d'ensemble s'affiche sans comparaison avec la veille.
       LAKE_ENDPOINT: http://minio:9000
       LAKE_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
-      LAKE_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      LAKE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      LAKE_ACCESS_KEY: dashboard-reader
+      LAKE_SECRET_KEY: ${MINIO_DASHBOARD_SECRET:?voir .env}
       OTEL_SERVICE_NAME: dashboard-service
       OTEL_TRACES_EXPORTER: otlp_proto_http
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
@@ -138,7 +129,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Service Catalogue (GraphQL)
   catalog-service:
     build: ./services/catalog-service
     container_name: catalog-service
@@ -148,7 +138,6 @@ services:
       MONGO_URI: mongodb://catalog_svc:${CATALOG_DB_PASSWORD:?voir .env}@mongo:27017/kmarket?authSource=kmarket
       MONGO_DB: kmarket
       JWT_SECRET: ${JWT_SECRET:?voir .env}
-      # Appel à POST /stock après création d'un produit
       STOCK_URL: http://stock-service:8002/v1
       ORDERS_URL: http://orders-service:8001/v1   # deleteProduct : « produit déjà commandé ? »
       AUTH_URL: http://auth-service:8005/v1
@@ -160,13 +149,12 @@ services:
       OTEL_LOGS_EXPORTER: none
       OTEL_PYTHON_LOG_CORRELATION: "true"
       OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: "metrics,health"
-      # Batch export to MinIO (Data Lake Raw zone)
       BATCH_EXPORT_ENABLED: "true"
       # Chaque nuit à 2 h (UTC), comme l'export des commandes. Tout de suite : make lake-export-catalog.
       BATCH_EXPORT_CRON: ${CATALOG_EXPORT_CRON:-0 2 * * *}
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: catalog-export
+      MINIO_SECRET_KEY: ${MINIO_CATALOG_EXPORT_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     ports:
       - "127.0.0.1:8004:8004"
@@ -174,7 +162,6 @@ services:
       mongo:
         condition: service_healthy
 
-  # Service Commandes (REST, Spring Boot)
   orders-service:
     build: ./services/orders-service
     container_name: orders-service
@@ -186,25 +173,18 @@ services:
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?voir .env}
       JWT_SECRET: ${JWT_SECRET:?voir .env}
       OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces   # traces OpenTelemetry (Jaeger)
-      # Broker interne (listener INTERNAL). Le relais outbox tourne dans le
-      # service orders-outbox-relay dédié (profil "stream"), pas ici.
       KAFKA_BOOTSTRAP: kafka:19092
       ORDERS_OUTBOX_RELAY_ENABLED: "false"
-      # Catalogue (GraphQL) : valide les produits et récupère les prix (POST /orders).
       CATALOG_BASE_URL: http://catalog-service:8004/v1
-      # Stock (REST) : réservation du stock (Saga). orders-api s'authentifie en
-      # service_account via auth-api (POST /auth/token avec ORDERS_API_KEY).
       STOCK_BASE_URL: http://stock-service:8002/v1
       AUTH_BASE_URL: http://auth-service:8005/v1
       ORDERS_API_KEY: ${ORDERS_API_KEY:?voir .env}
-      # Paiement (REST) : encaissement de la Saga (POST /payments), puis commit du
-      # stock et passage à "paid" (ou release + "payment_failed" si refus).
       PAYMENT_BASE_URL: http://payment-service:8003/v1
       BATCH_EXPORT_ENABLED: "true"
       # Chaque nuit à 2 h (UTC). Pour tester sans attendre : BATCH_EXPORT_CRON="0 */5 * * * *" dans .env.
       BATCH_EXPORT_CRON: ${BATCH_EXPORT_CRON:-0 0 2 * * *}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: orders-export
+      MINIO_SECRET_KEY: ${MINIO_ORDERS_EXPORT_SECRET:?voir .env}
       MINIO_ENDPOINT: http://minio:9000
     ports:
       - "127.0.0.1:8001:8001"
@@ -220,13 +200,12 @@ services:
       payment-service:
         condition: service_started
 
-  # Service Auth (REST, Spring Boot)
   auth-service:
     build: ./services/auth-service
     container_name: auth-service
     restart: unless-stopped
     environment:
-      # Compte dédié créé par db/postgres/05_auth.sql (moindre privilège, pas root).
+      # Compte dédié créé par data/postgres/08_roles.sh (moindre privilège, pas root).
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/kmarket
       AUTH_DB_USER: auth_svc
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?voir .env}
@@ -238,7 +217,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Service Paiement (REST, Spring Boot)
   payment-service:
     build: ./services/payment-service
     container_name: payment-service
@@ -256,7 +234,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # API Gateway (Traefik) : configuration dans gateway/
   gateway:
     image: traefik:v3.7
     container_name: gateway
@@ -293,7 +270,7 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_LOG_DIRS: /var/lib/kafka/data   # sinon l'image écrit dans /tmp et le volume reste vide
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -307,7 +284,6 @@ services:
       retries: 20
 
   # Console web Kafka (topics, partitions, lag des consommateurs).
-  # Fork maintenu de provectuslabs/kafka-ui (abandonné).
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:latest
     container_name: kafka-ui
@@ -328,7 +304,7 @@ services:
     container_name: kafka-exporter
     profiles: ["stream"]
     restart: unless-stopped
-    command: ["--kafka.server=kafka:19092"]   # listener INTERNAL
+    command: ["--kafka.server=kafka:19092"]
     depends_on:
       kafka:
         condition: service_healthy
@@ -399,7 +375,7 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d
-      - --web.enable-lifecycle            # rechargement à chaud : curl -X POST localhost:9090/-/reload
+      - --web.enable-lifecycle
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
@@ -412,8 +388,6 @@ services:
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?voir .env}
-      # GF_AUTH_ANONYMOUS_ENABLED: "true"           # consultation sans compte (démo) ; modification : admin
-      # GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/kmarket-overview.json
     ports:
       - "127.0.0.1:3000:3000"
@@ -422,7 +396,6 @@ services:
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
-
 
   # Traces OpenTelemetry : reçoit l'OTLP (4318) et affiche les traces (interface sur 16686)
   jaeger:
@@ -445,7 +418,6 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?voir .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?voir .env}
-      # alias "hc" pour le healthcheck, sans passer par un shell (image distroless)
       MC_HOST_hc: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@127.0.0.1:9000
     ports:
       - "127.0.0.1:9000:9000"   # API S3
@@ -458,24 +430,26 @@ services:
       timeout: 5s
       retries: 20
 
-  # Crée le bucket du lake une seule fois, puis se termine (sans shell).
+  # Crée le bucket et les comptes du lake (un par usage, moindre privilège), puis se termine.
   minio-init:
-    image: cgr.dev/chainguard/minio-client:latest
+    image: cgr.dev/chainguard/minio-client:latest-dev
     profiles: ["lake"]
     depends_on:
       minio:
         condition: service_healthy
     environment:
       MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
-    entrypoint: ["/usr/bin/mc"]
-    command: ["mb", "--ignore-existing", "local/${LAKE_BUCKET:-kmarket-lake}"]
+      LAKE_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
+      MINIO_SPARK_SECRET: ${MINIO_SPARK_SECRET:?voir .env}
+      MINIO_DASHBOARD_SECRET: ${MINIO_DASHBOARD_SECRET:?voir .env}
+      MINIO_ORDERS_EXPORT_SECRET: ${MINIO_ORDERS_EXPORT_SECRET:?voir .env}
+      MINIO_CATALOG_EXPORT_SECRET: ${MINIO_CATALOG_EXPORT_SECRET:?voir .env}
+      MINIO_STOCK_EXPORT_SECRET: ${MINIO_STOCK_EXPORT_SECRET:?voir .env}
+    volumes:
+      - ./data/minio:/init:ro
+    entrypoint: ["/bin/sh", "/init/init.sh"]
     restart: "no"
 
-  # Client S3 (mc) prêt à l'emploi : alias "local" déjà pointé sur le MinIO interne.
-  # Ne démarre pas avec `make up` (profil "tools"). Utilisation :
-  #   docker compose run --rm mc ls local/kmarket-lake
-  #   docker compose run --rm mc cp /data-in/fichier.csv local/kmarket-lake/raw/
-  # Le dossier courant de l'hôte est monté en lecture seule dans /data-in pour l'upload.
   mc:
     image: cgr.dev/chainguard/minio-client:latest
     profiles: ["tools"]
@@ -492,7 +466,7 @@ services:
   # Spark : jobs de streaming (Kafka) et transformations du Data Lake
   # Image officielle Apache Spark (bitnami/spark a été retiré de Docker Hub mi-2025).
   spark-master:    
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-master
     profiles: ["spark"]
@@ -505,13 +479,10 @@ services:
       STOCK_URL: http://stock-service:8002/v1
       AUTH_URL: http://auth-service:8005/v1
       STREAM_CONSUMER_API_KEY: ${STREAM_CONSUMER_API_KEY:?voir .env}
-      # Jobs du data lake (raw_ingest.py, raw_to_staging.py) : accès à MinIO en s3a.
-      # MinIO n'a qu'un compte (root) pour l'instant ; un compte par job serait mieux.
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
-      # Pseudonymization secret for email hashing (Staging pipeline)
       PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:?voir .env}
     depends_on:
       - postgres
@@ -519,12 +490,12 @@ services:
       - "127.0.0.1:7077:7077"   # URL du master (spark://spark-master:7077)
       - "127.0.0.1:8081:8080"   # interface web du master
     volumes:
-      - ./spark:/opt/spark-apps:ro
-      - ./data-pipeline:/opt/spark/jobs
+      - ./data/spark:/opt/spark-apps:ro
+      - ./data/lakehouse:/opt/spark/jobs
       - sparkcheckpoints:/opt/spark-checkpoints
 
   spark-worker:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-worker
     profiles: ["spark"]
@@ -541,15 +512,15 @@ services:
     depends_on:
       - spark-master
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
   # Jobs de streaming, lancés avec la pile (make up-all) au lieu d'un terminal chacun.
   # Le driver tourne dans ce conteneur (mode client) : les exécuteurs du worker le rappellent par son hostname.
-  # S'il s'arrête (Kafka, Postgres ou la migration analytics pas encore prêts), Docker le relance ;
+  # S'il s'arrête (Kafka, Postgres ou le schéma analytics pas encore prêts), Docker le relance ;
   # les checkpoints (volume partagé avec le worker) le font repartir où il en était.
   spark-realtime:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-realtime
     hostname: spark-realtime
@@ -580,11 +551,11 @@ services:
       - "127.0.0.1:4040:4040"   # interface du job (Structured Streaming)
       - "127.0.0.1:9101:9101"   # métriques du flux (Prometheus : spark-realtime:9101)
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
   spark-raw-ingest:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: spark-raw-ingest
     hostname: spark-raw-ingest
@@ -598,7 +569,6 @@ services:
       - "spark.jars.ivy=/tmp/.ivy2"
       - --packages
       - "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9"
-      # Jars de Delta et de s3a déjà dans l'image (voir LAKE_CLASSPATH dans le Makefile)
       - --conf
       - "spark.driver.extraClassPath=/opt/spark/jars/delta/*"
       - --conf
@@ -610,22 +580,25 @@ services:
       - /opt/spark-apps/streaming/raw_ingest.py
     environment:
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
     depends_on:
-      - spark-master
-      - spark-worker
-      - kafka
-      - minio
+      spark-master:
+        condition: service_started
+      spark-worker:
+        condition: service_started
+      kafka:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
     volumes:
-      - ./spark:/opt/spark-apps:ro
+      - ./data/spark:/opt/spark-apps:ro
       - sparkcheckpoints:/opt/spark-checkpoints
 
-  # Data Lake Pipeline Scheduler - runs Spark batch jobs on schedule
-  # Submits spark-submit commands to spark-master for the lake pipeline
+  # Planificateur du pipeline du lake : lance les jobs Spark batch (spark-submit).
   lake-scheduler:
-    build: ./spark
+    build: ./data/spark
     image: kmarket-spark
     container_name: lake-scheduler
     # Le driver Spark tourne ici (mode client) : les exécuteurs du worker le rappellent par ce nom.
@@ -640,18 +613,19 @@ services:
       PIPELINE_RUN_ON_START: "${LAKE_PIPELINE_RUN_ON_START:-false}"
       SPARK_MASTER: spark://spark-master:7077
       JOBS_PATH: /opt/spark/jobs/batch
-      # MinIO credentials for Spark jobs
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?voir .env}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?voir .env}
+      MINIO_ACCESS_KEY: spark-lake
+      MINIO_SECRET_KEY: ${MINIO_SPARK_SECRET:?voir .env}
       MINIO_BUCKET: ${LAKE_BUCKET:-kmarket-lake}
       PSEUDONYMIZATION_SECRET: ${PSEUDONYMIZATION_SECRET:?voir .env}
     depends_on:
-      - spark-master
-      - minio
+      spark-master:
+        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
     volumes:
-      - ./data-pipeline:/opt/spark/jobs:ro
-      - ./spark:/opt/spark-apps:ro
+      - ./data/lakehouse:/opt/spark/jobs:ro
+      - ./data/spark:/opt/spark-apps:ro
 
   ui:
     build: ./ui

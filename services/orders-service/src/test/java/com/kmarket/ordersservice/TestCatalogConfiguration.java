@@ -9,18 +9,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Deterministic in-memory {@link ProductCatalog} for {@code @SpringBootTest} integration
- * tests, so order logic (persistence, idempotency, outbox, transactions) can be exercised
- * against a real database without a live Catalog service.
- *
- * <p>Registered as a {@code @Bean}, it takes precedence over the production
- * {@code CatalogConfig} bean (which is {@code @ConditionalOnMissingBean}). Every positive
- * product id resolves to an <em>active</em> product with a stable, strictly positive price.</p>
- */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestCatalogConfiguration {
-
     @Bean
     ProductCatalog testProductCatalog() {
         return (Collection<Integer> productIds) -> {

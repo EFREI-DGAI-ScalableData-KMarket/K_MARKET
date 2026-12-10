@@ -27,3 +27,5 @@ metastore_db/
 
 # trafic lancé par make traffic-start
 .traffic.log
+
+*.tsbuildinfo

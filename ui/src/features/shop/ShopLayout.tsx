@@ -6,10 +6,6 @@ import { useTheme } from '../../app/theme';
 import { Logo } from '../../ui/Logo';
 import { cart, useCart } from './cart';
 
-/**
- * Boutique publique : en-tête (logo, thème, compte client, panier), contenu, pied de page avec l'accès à l'espace staff.
- * Le compte n'apparaît que pour un client (rôle customer) : une session de l'équipe ouverte dans le même onglet n'est pas affichée ici.
- */
 export function ShopLayout() {
   const [theme, toggleTheme] = useTheme();
   const count = useCart().reduce((n, l) => n + l.quantity, 0);
@@ -27,7 +23,6 @@ export function ShopLayout() {
     navigate('/', { replace: true });
   }
 
-  // Après connexion, retour à la page où l'on était (sauf depuis la page de connexion elle-même).
   const loginHref =
     location.pathname === SHOP_LOGIN ? SHOP_LOGIN : `${SHOP_LOGIN}?next=${encodeURIComponent(location.pathname + location.search)}`;
 

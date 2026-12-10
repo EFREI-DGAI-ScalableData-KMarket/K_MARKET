@@ -1,6 +1,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -16,32 +17,35 @@ from app.services.images import product_svg
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("catalog-service")
 
-# Scheduler for batch export
 scheduler = BackgroundScheduler(timezone="UTC")
 
-# Même métrique que les autres services (page « Données », alerte TaskLate) : heure de la dernière réussite.
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
+STARTUP_RETRY_SECONDS = 60
 
 
-def run_catalog_export():
-    """Background job to export catalog to MinIO."""
+def run_catalog_export() -> bool:
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() != "true":
-        return
+        return False
     
     try:
         from app.batch.catalog_raw_export import export_products
         count = export_products()
         TASK_LAST_SUCCESS.labels("catalog_export").set_to_current_time()
-        log.info("Scheduled catalog export completed: %d products", count)
+        log.info("Export planifié du catalogue terminé : %d produits", count)
+        return True
     except Exception as e:
-        log.exception("Scheduled catalog export failed: %s", e)
+        log.exception("Échec de l'export planifié du catalogue : %s", e)
+        return False
+
+
+def run_startup_export():
+    if run_catalog_export():
+        scheduler.remove_job("catalog_export_startup")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup/shutdown lifecycle."""
-    # Start scheduler if export is enabled
     if os.getenv("BATCH_EXPORT_ENABLED", "false").lower() == "true":
         cron_expr = os.getenv("BATCH_EXPORT_CRON", "0 2 * * *")  # chaque nuit à 2 h UTC
         try:
@@ -58,18 +62,22 @@ async def lifespan(app: FastAPI):
                     max_instances=1, coalesce=True
                 )
                 # Rattrapage au démarrage : une machine en veille à 2 h (Codespace) manquerait l'export de la nuit.
-                scheduler.add_job(run_catalog_export, id="catalog_export_startup", name="Catalog Raw Export (démarrage)")
+                # Répété chaque minute jusqu'à la réussite : le service démarre souvent avant que minio-init ait créé son compte.
+                scheduler.add_job(
+                    run_startup_export, trigger="interval", seconds=STARTUP_RETRY_SECONDS,
+                    next_run_time=datetime.now(timezone.utc),
+                    id="catalog_export_startup", name="Catalog Raw Export (démarrage)", max_instances=1
+                )
                 scheduler.start()
-                log.info("Catalog export scheduler started: %s", cron_expr)
+                log.info("Planificateur d'export du catalogue démarré : %s", cron_expr)
         except Exception as e:
-            log.error("Failed to start export scheduler: %s", e)
+            log.error("Démarrage du planificateur d'export impossible : %s", e)
     
     yield
     
-    # Shutdown
     if scheduler.running:
         scheduler.shutdown(wait=False)
-        log.info("Catalog export scheduler stopped")
+        log.info("Planificateur d'export du catalogue arrêté")
 
 
 app = FastAPI(title="Catalog Service", version="1.0.0", lifespan=lifespan)
@@ -82,7 +90,6 @@ def health():
 
 @app.get("/v1/catalog/images/{product_id}.svg", include_in_schema=False)
 def product_image(product_id: int):
-    """Visuel du produit, public (une balise <img> n'envoie pas de jeton)."""
     doc = service().get_product(product_id)
     if doc is None:
         raise HTTPException(404, "Produit introuvable")

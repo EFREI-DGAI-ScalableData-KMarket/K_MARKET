@@ -1,13 +1,3 @@
-"""Lecture du data lake (tables Delta de la zone consumption sur MinIO, écrites par les jobs Spark).
-
-- sales_hourly : historique des KPI (Vue d'ensemble, comparaison avec la veille) ;
-- consumption(...) : tables de l'onglet Logistique (app/repositories/logistics.py).
-
-
-Lecture sans Spark (bibliothèque deltalake). Format attendu : docs/kpi-definitions.md.
-Le lake est facultatif pour la Vue d'ensemble : table absente, jour pas encore calculé ou MinIO arrêté
-(profil « lake » non lancé) → None, et l'écran s'affiche sans comparaison. Jamais d'erreur 500 pour ça.
-"""
 import logging
 import time
 from datetime import date
@@ -40,7 +30,6 @@ def _storage_options() -> dict:
 
 
 def sales_hourly(day: date) -> dict | None:
-    """{heure locale: ligne} pour un jour, ou None si ce jour n'est pas lisible dans le lake."""
     now = time.monotonic()
     hit = _cache.get(day)
     if hit and now - hit[0] < CACHE_SECONDS:
@@ -68,14 +57,12 @@ def _read(day: date) -> dict | None:
     return {int(r["hour"]): r for r in rows}
 
 
-
 # Tables logistiques : recalculées par le pipeline toutes les 10 min ; 30 s de cache pour l'écran (rafraîchi toutes les 10 s).
 CONSUMPTION_CACHE_SECONDS = 30
 _consumption_cache: dict[tuple, tuple[float, list | None]] = {}
 
 
 def consumption(table: str, columns: list[str], filters: list | None = None) -> list[dict] | None:
-    """Lignes de consumption/<table>, ou None si la table n'est pas lisible (lake arrêté, table pas encore écrite)."""
     key = (table, tuple(columns), tuple(filters or ()))
     now = time.monotonic()
     hit = _consumption_cache.get(key)
@@ -110,7 +97,6 @@ _catalog_cache: tuple[float, list | None] | None = None
 
 
 def data_catalog() -> list[dict] | None:
-    """Une ligne par jeu de données du lake, ou None si le catalogue n'est pas lisible (lake arrêté, pas encore écrit)."""
     global _catalog_cache
     now = time.monotonic()
     if _catalog_cache and now - _catalog_cache[0] < CATALOG_CACHE_SECONDS:

@@ -18,7 +18,6 @@ const DATE = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short' });
 const when = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : '—');
 const label = (role: string) => ROLE_LABELS[role as Role] ?? role;
 
-/** Onglet admin (D10) : matrice des droits, comptes, comptes techniques, création d'un compte. */
 export function AccessPage() {
   return (
     <section className="flex flex-col gap-5">
@@ -33,7 +32,6 @@ export function AccessPage() {
   );
 }
 
-/** Matrice affichée à partir de permissions.ts : ce qui est grisé à l'écran et ce qui est affiché ici ne peuvent pas diverger. */
 function RightsMatrix() {
   const rows: { key: Tab | Permission; text: string; group: string }[] = [
     ...TABS.map((t) => ({ key: t, text: TAB_LABELS[t], group: 'Onglets' })),
@@ -161,7 +159,6 @@ function Accounts() {
   );
 }
 
-/** POST /admin/users : email, mot de passe (8 caractères minimum, haché en bcrypt par auth-service), au moins un rôle. */
 function CreateAccount({ onDone }: { onDone: () => void }) {
   const roles = useRoles();
   const create = useCreateAccount();
@@ -227,7 +224,6 @@ function CreateAccount({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Table auth.api_keys : seule l'empreinte SHA-256 est stockée, la clé n'est jamais affichée. Révocation en deux clics. */
 function ApiKeys() {
   const keys = useApiKeys();
   const roles = useRoles();

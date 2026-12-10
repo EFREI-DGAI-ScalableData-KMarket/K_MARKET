@@ -1,4 +1,3 @@
-"""Erreurs GraphQL du catalogue : message + extensions.code (voir enum ErrorCode du contrat)."""
 from graphql import GraphQLError
 
 

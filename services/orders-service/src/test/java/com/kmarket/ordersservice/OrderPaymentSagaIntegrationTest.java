@@ -30,19 +30,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Integration tests for the payment leg of the {@code POST /orders} Saga, against a real
- * (Testcontainers) PostgreSQL. Covers: payment success -> paid (+ stock commit); decline ->
- * stock released + payment_failed; timeout recovery; unknown outcome recoverability; failed
- * stock release not completing compensation; insufficient stock -> no payment; idempotent
- * replay not re-charging; stable idempotency key; and the outbox transitions.
- */
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, TestCatalogConfiguration.class,
         TestStockConfiguration.class, TestPaymentConfiguration.class})
 @TestPropertySource(properties = "orders.outbox.relay.enabled=false")
 class OrderPaymentSagaIntegrationTest {
-
     @Autowired
     private OrderService orderService;
     @Autowired
@@ -64,7 +56,6 @@ class OrderPaymentSagaIntegrationTest {
 
     private Integer customerId;
 
-    /** Unique, explicitly-assigned customer ids (identity model: customers.id == auth user id). */
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_CUSTOMER_ID =
             new java.util.concurrent.atomic.AtomicInteger(2_000);
 
@@ -91,7 +82,6 @@ class OrderPaymentSagaIntegrationTest {
         paymentClient.lastKey.set(null);
 
         Customer customer = new Customer();
-        // Identity model: customers.id == auth.users.id (JWT sub); assigned explicitly, not DB-generated.
         customer.setId(NEXT_CUSTOMER_ID.getAndIncrement());
         customer.setName("Alice");
         customer.setEmail("alice+" + UUID.randomUUID() + "@market.test");
@@ -102,10 +92,6 @@ class OrderPaymentSagaIntegrationTest {
         return new OrderCreateRequest(customerId, List.of(new OrderCreateRequest.Item(101, 1)));
     }
 
-    // ---------------------------------------------------------------------
-    // Successful payment -> paid, stock committed
-    // ---------------------------------------------------------------------
-
     @Test
     void paymentSucceeds_orderBecomesPaid_andStockCommitted() {
         OrderResponse created = orderService.createOrder(UUID.randomUUID().toString(), oneItem());
@@ -114,18 +100,12 @@ class OrderPaymentSagaIntegrationTest {
         assertThat(paymentClient.captureCalls.get()).isEqualTo(1);
         assertThat(stockClient.commitCalls.get()).isEqualTo(1);
         assertThat(stockClient.releaseCalls.get()).isZero();
-        // placed + stock_reserved + paid
         assertThat(outboxEventRepository.count()).isEqualTo(3);
         assertThat(outboxEventRepository.findAll().stream()
                 .filter(e -> e.getPayload().contains("\"paid\"")).count()).isEqualTo(1);
 
-        // The idempotency key sent to Payment is the deterministic, order-derived UUID.
         assertThat(paymentClient.lastKey.get()).isEqualTo(PaymentClient.paymentKey(created.id()));
     }
-
-    // ---------------------------------------------------------------------
-    // Definitive decline -> stock released, order payment_failed (402)
-    // ---------------------------------------------------------------------
 
     @Test
     void paymentDeclined_releasesStock_andMarksPaymentFailed() {
@@ -139,18 +119,12 @@ class OrderPaymentSagaIntegrationTest {
 
         var order = orderRepository.findAll().get(0);
         assertThat(order.getStatus()).isEqualTo("payment_failed");
-        // Compensation released the reservation exactly once; stock was never committed.
         assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
         assertThat(stockClient.commitCalls.get()).isZero();
-        // placed + stock_reserved + payment_failed
         assertThat(outboxEventRepository.count()).isEqualTo(3);
         assertThat(outboxEventRepository.findAll().stream()
                 .filter(e -> e.getPayload().contains("payment_failed")).count()).isEqualTo(1);
     }
-
-    // ---------------------------------------------------------------------
-    // Payment timeout -> uncertain -> 502, order stays stock_reserved (recoverable)
-    // ---------------------------------------------------------------------
 
     @Test
     void paymentUncertain_leavesOrderStockReserved_forReconciliation() {
@@ -163,43 +137,29 @@ class OrderPaymentSagaIntegrationTest {
                         .isEqualTo(HttpStatus.BAD_GATEWAY));
 
         var order = orderRepository.findAll().get(0);
-        // Not paid, not failed: recoverable state. Stock neither committed nor released.
         assertThat(order.getStatus()).isEqualTo("stock_reserved");
         assertThat(stockClient.commitCalls.get()).isZero();
         assertThat(stockClient.releaseCalls.get()).isZero();
-        // placed + stock_reserved only
         assertThat(outboxEventRepository.count()).isEqualTo(2);
     }
-
-    // ---------------------------------------------------------------------
-    // Recovery: a replay after an uncertain capture recovers the real outcome
-    // via lookup, without a second logical payment (restart-safe, DB-driven).
-    // ---------------------------------------------------------------------
 
     @Test
     void replayAfterUncertainCapture_recoversSuccess_viaLookup_withoutDoubleCharge() {
         String key = UUID.randomUUID().toString();
 
-        // 1. First attempt: capture is uncertain (lost response) -> 502, stays stock_reserved.
         paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class);
         int orderId = orderRepository.findAll().get(0).getId();
         int capturesAfterFirst = paymentClient.captureCalls.get();
 
-        // 2. The real payment actually SUCCEEDED at the provider; a retry with the SAME key
-        //    recovers it. Model that: capture replays as succeeded (same key), so the Saga
-        //    completes. The key must be identical across attempts (no new random key).
         paymentClient.captureOutcome.set(PaymentOutcome.SUCCEEDED);
         OrderResponse resumed = orderService.createOrder(key, oneItem());
 
         assertThat(resumed.id()).isEqualTo(orderId);
         assertThat(resumed.status()).isEqualTo("paid");
         assertThat(paymentClient.lastKey.get()).isEqualTo(PaymentClient.paymentKey(orderId));
-        // Exactly one order; the retry did not create a duplicate.
         assertThat(orderRepository.count()).isEqualTo(1);
-        // Capture was invoked again on resume but always with the SAME stable key (idempotent
-        // at the Payment service): never a new logical payment.
         assertThat(paymentClient.captureCalls.get()).isGreaterThan(capturesAfterFirst);
     }
 
@@ -210,7 +170,6 @@ class OrderPaymentSagaIntegrationTest {
 
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class);
-        // A second attempt while still unknown must stay recoverable (502), never auto-fail.
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
@@ -220,17 +179,12 @@ class OrderPaymentSagaIntegrationTest {
         assertThat(stockClient.releaseCalls.get()).isZero();
     }
 
-    // ---------------------------------------------------------------------
-    // Failed stock release must NOT complete the compensation
-    // ---------------------------------------------------------------------
-
     @Test
     void paymentDeclined_butStockReleaseUncertain_doesNotCompleteCompensation() {
         paymentClient.captureOutcome.set(PaymentOutcome.DECLINED);
         stockClient.releaseOutcome.set(StockOperationOutcome.UNCERTAIN);
         String key = UUID.randomUUID().toString();
 
-        // Release is uncertain -> 502; the order must NOT be marked payment_failed yet.
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
@@ -239,13 +193,8 @@ class OrderPaymentSagaIntegrationTest {
         var order = orderRepository.findAll().get(0);
         assertThat(order.getStatus()).isEqualTo("stock_reserved");
         assertThat(order.getStatus()).isNotEqualTo("payment_failed");
-        // Only placed + stock_reserved; no payment_failed transition happened.
         assertThat(outboxEventRepository.count()).isEqualTo(2);
     }
-
-    // ---------------------------------------------------------------------
-    // Paid but stock commit definitively fails -> refund + payment_failed
-    // ---------------------------------------------------------------------
 
     @Test
     void paymentSucceeds_butStockCommitNotFound_refundsAndFails() {
@@ -260,7 +209,6 @@ class OrderPaymentSagaIntegrationTest {
 
         var order = orderRepository.findAll().get(0);
         assertThat(order.getStatus()).isEqualTo("payment_failed");
-        // The charge was refunded (explicit compensation), not silently dropped.
         assertThat(paymentClient.refundCalls.get()).isEqualTo(1);
     }
 
@@ -276,19 +224,12 @@ class OrderPaymentSagaIntegrationTest {
                         .isEqualTo(HttpStatus.BAD_GATEWAY));
 
         var order = orderRepository.findAll().get(0);
-        // Payment already succeeded: do NOT refund or fail; keep stock_reserved for an
-        // idempotent commit retry.
         assertThat(order.getStatus()).isEqualTo("stock_reserved");
         assertThat(paymentClient.refundCalls.get()).isZero();
     }
 
-    // ---------------------------------------------------------------------
-    // Insufficient stock -> payment is never attempted
-    // ---------------------------------------------------------------------
-
     @Test
     void replayOfPendingOrder_afterUncertainReservation_recoversViaIdempotentReserve() {
-        // §5 recovery: first reservation is UNCERTAIN -> order stays 'pending' (502).
         stockClient.outcome.set(StockReservationOutcome.UNCERTAIN);
         String key = UUID.randomUUID().toString();
 
@@ -299,8 +240,6 @@ class OrderPaymentSagaIntegrationTest {
         int orderId = orderRepository.findAll().get(0).getId();
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("pending");
 
-        // Stock is now reachable; a replay with the SAME key re-runs the idempotent reserve and
-        // continues the Saga to completion — no duplicate order, no new identifier.
         stockClient.outcome.set(StockReservationOutcome.RESERVED);
         OrderResponse resumed = orderService.createOrder(key, oneItem());
 
@@ -316,7 +255,6 @@ class OrderPaymentSagaIntegrationTest {
 
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class);
-        // Replay while Stock is still unreachable: must stay pending (502), never auto-reject.
         assertThatThrownBy(() -> orderService.createOrder(key, oneItem()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus())
@@ -340,10 +278,6 @@ class OrderPaymentSagaIntegrationTest {
         assertThat(paymentClient.captureCalls.get()).isZero();
     }
 
-    // ---------------------------------------------------------------------
-    // Idempotent replay of a completed order does not re-pay
-    // ---------------------------------------------------------------------
-
     @Test
     void replayOfPaidOrder_doesNotProcessPaymentAgain() {
         String key = UUID.randomUUID().toString();
@@ -356,16 +290,10 @@ class OrderPaymentSagaIntegrationTest {
 
         assertThat(replay.id()).isEqualTo(first.id());
         assertThat(replay.status()).isEqualTo("paid");
-        // No second capture: the completed order is returned as-is.
         assertThat(paymentClient.captureCalls.get()).isEqualTo(capturesAfterFirst);
         assertThat(orderRepository.count()).isEqualTo(1);
-        // No extra events beyond the first create's three.
         assertThat(outboxEventRepository.count()).isEqualTo(3);
     }
-
-    // ---------------------------------------------------------------------
-    // Réconciliation : constate l'issue réelle et conclut, sans jamais encaisser
-    // ---------------------------------------------------------------------
 
     private int stuckAfterUncertainPayment() {
         paymentClient.captureOutcome.set(PaymentOutcome.UNCERTAIN);
@@ -380,27 +308,26 @@ class OrderPaymentSagaIntegrationTest {
     @Test
     void reconciler_finishesOrder_whenPaymentHadActuallySucceeded_withoutNewCharge() {
         int orderId = stuckAfterUncertainPayment();
-        paymentClient.lookupOutcome.set(PaymentOutcome.SUCCEEDED);   // l'encaissement avait bien eu lieu
+        paymentClient.lookupOutcome.set(PaymentOutcome.SUCCEEDED);
 
-        // Plus récente que l'âge minimal (saga peut-être en cours) : pas touchée.
         assertThat(reconciler.reconcileOlderThan(Duration.ofHours(1))).isZero();
 
         assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("paid");
-        assertThat(paymentClient.captureCalls.get()).isZero();       // aucun nouvel encaissement
+        assertThat(paymentClient.captureCalls.get()).isZero();
         assertThat(stockClient.commitCalls.get()).isEqualTo(1);
-        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isZero();   // terminée : plus rien à reprendre
+        assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isZero();
     }
 
     @Test
     void reconciler_neverCharges_whenNoPaymentWasRecorded() {
         int orderId = stuckAfterUncertainPayment();
-        paymentClient.lookupOutcome.set(PaymentOutcome.NOT_FOUND);   // l'encaissement n'a jamais atteint le service
+        paymentClient.lookupOutcome.set(PaymentOutcome.NOT_FOUND);
 
         assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("cancelled");
-        assertThat(paymentClient.captureCalls.get()).isZero();       // le client n'est pas débité à sa place
-        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);     // le stock redevient vendable
+        assertThat(paymentClient.captureCalls.get()).isZero();
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
     }
 
     @Test
@@ -416,11 +343,11 @@ class OrderPaymentSagaIntegrationTest {
     @Test
     void reconciler_waits_whilePaymentOutcomeIsStillUnknown() {
         int orderId = stuckAfterUncertainPayment();
-        paymentClient.lookupOutcome.set(PaymentOutcome.UNCERTAIN);   // service Paiement injoignable
+        paymentClient.lookupOutcome.set(PaymentOutcome.UNCERTAIN);
 
         reconciler.reconcileOlderThan(Duration.ZERO);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("stock_reserved");
-        assertThat(stockClient.releaseCalls.get()).isZero();         // rien n'est défait sur une supposition
+        assertThat(stockClient.releaseCalls.get()).isZero();
     }
 
     @Test
@@ -433,7 +360,7 @@ class OrderPaymentSagaIntegrationTest {
 
         assertThat(reconciler.reconcileOlderThan(Duration.ZERO)).isEqualTo(1);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo("cancelled");
-        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);     // réservation éventuelle libérée
+        assertThat(stockClient.releaseCalls.get()).isEqualTo(1);
         assertThat(paymentClient.captureCalls.get()).isZero();
     }
 }

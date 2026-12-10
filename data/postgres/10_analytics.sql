@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS analytics.kpi_minute (
     orders_paid     INTEGER     NOT NULL CHECK (orders_paid >= 0),
     revenue_cents   BIGINT      NOT NULL CHECK (revenue_cents >= 0),
     payments_failed INTEGER     NOT NULL CHECK (payments_failed >= 0),
-    -- Commandes payées puis annulées (remboursées) : le net = payées − remboursées (docs/kpi-definitions.md)
+    -- Commandes payées puis annulées (remboursées) : le net = payées − remboursées
     orders_refunded INTEGER     NOT NULL DEFAULT 0 CHECK (orders_refunded >= 0),
     refunded_cents  BIGINT      NOT NULL DEFAULT 0 CHECK (refunded_cents >= 0),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS analytics.stream_heartbeat (
 );
 
 -- Alertes d'activité (Vue d'ensemble) : échecs de paiement et pic de commandes, une ligne par type.
--- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans spark/streaming/activity_alerts.py.
+-- Le job relit kpi_minute (5 dernières minutes, heure d'avant) : règles dans data/spark/streaming/activity_alerts.py.
 CREATE TABLE IF NOT EXISTS analytics.activity_alerts (
     kind       TEXT          PRIMARY KEY CHECK (kind IN ('payment_failures', 'order_spike')),
     active     BOOLEAN       NOT NULL,

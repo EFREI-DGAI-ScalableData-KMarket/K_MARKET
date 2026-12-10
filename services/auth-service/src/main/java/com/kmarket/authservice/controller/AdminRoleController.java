@@ -9,12 +9,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** Admin-only read access to the RBAC roles. Restricted to role {@code admin} in SecurityConfig. */
 @RestController
 @RequestMapping("/admin/roles")
 @RequiredArgsConstructor
 public class AdminRoleController {
-
     private final AuthService authService;
 
     @GetMapping

@@ -21,16 +21,10 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.io.IOException;
 
-/**
- * Secures the service as a JWT resource server. Tokens are the HS256 access
- * tokens minted by auth-service and signed with the shared {@code JWT_SECRET}
- * (same convention as stock-service / catalog-service). The {@code roles} claim
- * is mapped to Spring Security {@code ROLE_*} authorities.
- */
 @Configuration
 public class SecurityConfig {
-
     private static final String ROLES_CLAIM = "roles";
 
     private final String jwtSecret;
@@ -45,36 +39,23 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Public endpoints (context-path /v1 is stripped from these matchers)
                         .requestMatchers("/health").permitAll()
                         // Lu par Prometheus sur le réseau Docker ; la gateway ne route pas /v1/actuator.
                         .requestMatchers("/actuator/prometheus").permitAll()
-                        // Swagger UI + OpenAPI docs
                         .requestMatchers(
                                 "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs/**",
                                 "/swagger-resources/**", "/webjars/**").permitAll()
-                        // --- Role rules (RBAC), aligned with the platform role model ---
-                        // Status change is internal / logistics only.
                         .requestMatchers(HttpMethod.PATCH, "/orders/*/status")
                                 .hasAnyRole("logistics", "admin", "service_account")
-                        // Creating an order: customers (for themselves) + admin / service_account
-                        // (Saga / back-office). analyst, logistics, catalog_manager are refused (403).
-                        // Resource ownership is still enforced in the controller (OrderOwnership).
+                        // Un client ne commande que pour lui-même : vérifié dans le contrôleur (OrderOwnership).
                         .requestMatchers(HttpMethod.POST, "/orders")
                                 .hasAnyRole("customer", "admin", "service_account")
-                        // Listing orders: back-office roles (all orders) + customer (own orders,
-                        // enforced in the controller). catalog_manager is refused (403), as in
-                        // the subject's rights matrix.
                         .requestMatchers(HttpMethod.GET, "/orders")
                                 .hasAnyRole("customer", "admin", "analyst", "logistics", "service_account")
-                        // Internal: "has this product been ordered?" (catalog-service before deleteProduct).
                         .requestMatchers(HttpMethod.GET, "/orders/products/*/ordered")
                                 .hasAnyRole("service_account", "admin")
-                        // Reading a single order: any authenticated caller; ownership scopes
-                        // non-privileged callers to their own order (OrderOwnership).
                         .requestMatchers(HttpMethod.GET, "/orders/*").authenticated()
-                        // Everything else needs a valid JWT
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
@@ -88,7 +69,6 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** Validates HS256 tokens signed with the shared secret. */
     @Bean
     public JwtDecoder jwtDecoder() {
         SecretKey key = new SecretKeySpec(jwtSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
@@ -99,7 +79,6 @@ public class SecurityConfig {
         return decoder;
     }
 
-    /** Maps the token's {@code roles} claim (a list of names) to {@code ROLE_*} authorities. */
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName(ROLES_CLAIM);
@@ -110,9 +89,8 @@ public class SecurityConfig {
         return converter;
     }
 
-    /** Writes an {@code Error}-schema JSON body. */
     private void writeError(HttpServletResponse response, int status, String code, String message)
-            throws java.io.IOException {
+            throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         String body = """

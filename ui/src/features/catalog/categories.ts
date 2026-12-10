@@ -1,13 +1,6 @@
-/**
- * Catégories (D1) et attributs propres à chacune.
- * Reprend le validator $jsonSchema de db/mongo/01_catalog.js et les types du schéma GraphQL :
- * `required: true` = champ obligatoire du validator (non nul en GraphQL).
- * C'est la seule définition côté front : le formulaire ET sa validation (schema.ts) en découlent.
- */
 export const CATEGORIES = ['Album', 'Lightstick', 'Merch', 'Drama', 'Livre', 'Beaute'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-/** Les codes n'ont ni accent ni tiret (enum GraphQL) ; l'écran affiche les libellés. */
 export const CATEGORY_LABELS: Record<Category, string> = {
   Album: 'Album',
   Lightstick: 'Lightstick',
@@ -24,11 +17,8 @@ export type FieldDef = {
   label: string;
   kind: 'text' | 'int' | 'bool' | 'enum' | 'list' | 'date';
   required?: boolean;
-  /** int : valeur minimale */
   min?: number;
-  /** enum : valeurs stockées en base et leurs libellés */
   options?: Option[];
-  /** text : format imposé par le validator */
   pattern?: { re: RegExp; message: string };
   hint?: string;
 };

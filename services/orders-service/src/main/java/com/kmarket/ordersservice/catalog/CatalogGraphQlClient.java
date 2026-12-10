@@ -13,22 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Real {@link ProductCatalog} backed by the Catalog GraphQL service.
- *
- * <p>Issues the contract's {@code productsByIds(ids: [Int!]!)} query in a single
- * {@code POST /catalog} call. The call authenticates with the orders
- * {@code service_account} identity obtained from {@link ServiceTokenProvider} (decision
- * D6: a service calls its peers with its own technical token via its API key, never by
- * forwarding the end user's JWT). Unknown ids are omitted by Catalog and therefore absent
- * from the returned map; an unreachable or erroring Catalog surfaces as a {@code 502}
- * ({@code UPSTREAM_ERROR}) so the order fails cleanly instead of pricing against stale data.</p>
- */
 public class CatalogGraphQlClient implements ProductCatalog {
-
     private static final Logger log = LoggerFactory.getLogger(CatalogGraphQlClient.class);
 
-    /** Catalog honours at most 200 ids per {@code productsByIds} call. */
     private static final int MAX_IDS = 200;
 
     private static final String QUERY = """
@@ -70,9 +57,8 @@ public class CatalogGraphQlClient implements ProductCatalog {
         String token;
         try {
             token = tokenProvider.getToken();
-        } catch (RuntimeException ex) {
-            // Could not obtain a service token (auth-service down / API key rejected).
-            log.warn("Catalog call aborted: no service token", ex);
+        } catch (ApiException ex) {
+            log.warn("Appel au catalogue annulé : pas de jeton de service", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }
 
@@ -85,7 +71,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
                     .retrieve()
                     .body(Map.class);
         } catch (RestClientException ex) {
-            log.warn("Catalog service call failed", ex);
+            log.warn("Échec de l'appel au service Catalogue", ex);
             throw ApiException.upstream("Catalog service unreachable");
         }
 
@@ -93,7 +79,7 @@ public class CatalogGraphQlClient implements ProductCatalog {
             throw ApiException.upstream("Empty response from Catalog service");
         }
         if (response.get("errors") instanceof List<?> errors && !errors.isEmpty()) {
-            log.warn("Catalog GraphQL returned errors: {}", errors);
+            log.warn("Le catalogue GraphQL a renvoyé des erreurs : {}", errors);
             throw ApiException.upstream("Catalog service returned an error");
         }
 

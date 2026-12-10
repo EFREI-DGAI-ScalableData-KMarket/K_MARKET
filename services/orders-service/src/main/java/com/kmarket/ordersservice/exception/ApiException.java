@@ -3,10 +3,8 @@ package com.kmarket.ordersservice.exception;
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
 
-/** Carries an HTTP status plus a machine-readable error code to the error handler. */
 @Getter
 public class ApiException extends RuntimeException {
-
     private final HttpStatus status;
     private final String code;
 
@@ -36,7 +34,6 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.CONFLICT, "CONFLICT", message);
     }
 
-    /** Service unreachable or returned an error. */
     public static ApiException upstream(String message) {
         return new ApiException(HttpStatus.BAD_GATEWAY, "UPSTREAM_ERROR", message);
     }

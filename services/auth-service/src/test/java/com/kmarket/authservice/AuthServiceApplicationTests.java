@@ -13,12 +13,6 @@ import org.testcontainers.utility.MountableFile;
 @SpringBootTest
 @Testcontainers
 class AuthServiceApplicationTests {
-
-    /**
-     * Throwaway PostgreSQL so {@code contextLoads()} runs without a locally installed
-     * database. The container is seeded with the {@code auth} schema used by the service;
-     * {@code @ServiceConnection} wires its JDBC url/credentials into the datasource.
-     */
     @Container
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
@@ -28,7 +22,6 @@ class AuthServiceApplicationTests {
 
     @DynamicPropertySource
     static void jpaProperties(DynamicPropertyRegistry registry) {
-        // The production schema is created out-of-band and Hibernate must not touch it.
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
         registry.add("spring.jpa.properties.hibernate.default_schema", () -> "auth");
     }
@@ -36,5 +29,4 @@ class AuthServiceApplicationTests {
     @Test
     void contextLoads() {
     }
-
 }

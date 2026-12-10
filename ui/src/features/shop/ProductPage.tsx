@@ -27,7 +27,6 @@ export function ProductPage() {
   if (product.error) return <Notice tone="bad">{product.error.message}</Notice>;
   if (!p) return <p className="m-0 text-muted">Chargement…</p>;
 
-  // Ordre et libellés de categories.ts ; une valeur d'énumération affiche son libellé (Blu_ray → Blu-ray).
   const details = ATTRIBUTE_FIELDS[p.category].flatMap((f) => {
     const raw = p.attributes[f.key === 'type' ? (TYPE_ALIAS[p.category] ?? 'type') : f.key];
     const shown = f.options?.find((o) => o.value === raw)?.label ?? attributeValue(raw, f.kind);

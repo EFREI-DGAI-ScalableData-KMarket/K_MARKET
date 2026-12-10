@@ -10,18 +10,12 @@ import org.testcontainers.utility.MountableFile;
 
 @TestConfiguration(proxyBeanMethods = false)
 class TestcontainersConfiguration {
-
     @Bean
     @ServiceConnection
     KafkaContainer kafkaContainer() {
         return new KafkaContainer(DockerImageName.parse("apache/kafka-native:latest"));
     }
 
-    /**
-     * Throwaway PostgreSQL seeded with the {@code orders} schema used by the service,
-     * so tests run without a locally installed database. {@code @ServiceConnection}
-     * wires its JDBC url/credentials into the datasource.
-     */
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgresContainer() {
@@ -30,6 +24,5 @@ class TestcontainersConfiguration {
                         MountableFile.forClasspathResource("db/orders-schema.sql"),
                         "/docker-entrypoint-initdb.d/orders-schema.sql");
     }
-
 }
 

@@ -2,14 +2,9 @@ import { useEffect } from 'react';
 import { Button } from '../../ui/ui';
 import { StockByWarehouse } from '../catalog/parts';
 
-/**
- * Panneau latéral pour réapprovisionner un produit sans quitter l'onglet : son stock entrepôt par entrepôt, avec
- * « Ajuster » (réception de marchandise) et « Ajouter dans un entrepôt ». Même présentation que le détail d'une commande.
- */
 export function ProductStockPanel({ productId, name, onClose }: { productId: number; name: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Échap dans une boîte de dialogue d'ajustement ferme d'abord celle-ci (elle arrête l'événement).
       if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose();
     };
     window.addEventListener('keydown', onKey);

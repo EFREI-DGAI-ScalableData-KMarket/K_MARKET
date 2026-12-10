@@ -5,8 +5,8 @@ info:
   description: >
     Chiffres du jour et alertes calculés par le job Spark temps réel (Kafka → fenêtres → schéma PostgreSQL analytics),
     comparés à la veille calculée par le batch du data lake (MinIO, table Delta consumption/sales_hourly).
-    Le service lit ces deux sources ; il n'appelle aucun autre service. Règles des KPI, communes aux deux sources :
-    docs/kpi-definitions.md. Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
+    Le service lit ces deux sources ; il n'appelle aucun autre service. Mêmes règles de calcul des KPI des deux côtés.
+    Lake injoignable ou veille pas encore calculée : la réponse reste 200, sans comparaison.
 servers:
   - url: /v1
 security:
@@ -56,7 +56,7 @@ paths:
         Rôles : admin, analyst, logistics (comme GET /v1/warehouses dans la matrice du sujet ; pas catalog_manager).
         État courant des entrepôts : job Spark temps réel (Kafka → schéma analytics, quelques secondes), comme les
         alertes de saturation de la vue d'ensemble ; à défaut (flux arrêté), le dernier calcul du lake.
-        Historique 24 h : zone consumption du data lake (docs/lake-logistics-tables.md), recalculée par Spark toutes
+        Historique 24 h : zone consumption du data lake, recalculée par Spark toutes
         les 10 min ; l'heure en cours de l'historique prend la valeur du flux.
         Ni flux ni lake : 200 avec status no_data et des listes vides.
         Les expéditions (comptes par statut, liste, passage à l'étape suivante) viennent du service Stock (/v1/shipments).
@@ -74,7 +74,7 @@ paths:
       summary: Page « Données » — catalogue du data lake
       description: >
         Rôles : admin, analyst. Catalogue écrit par le pipeline du lake à chaque passage
-        (metadata/data_catalog, Delta, data-pipeline/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
+        (metadata/data_catalog, Delta, data/lakehouse/batch/data_catalog.py) : pour chaque jeu de données des 4 zones,
         zone, service source, responsables (rôle et compte), champs personnels, lignes et version Delta (ou, pour
         un dossier raw en JSON, nombre de fichiers) et date de mise à jour.
         Lake arrêté ou catalogue pas encore écrit : 200 avec status unavailable et une liste vide.
@@ -272,7 +272,7 @@ components:
           type: array
           description: >-
             Alertes d'activité actives, calculées par le job temps réel sur les 5 dernières minutes
-            (spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
+            (data/spark/streaming/activity_alerts.py). payment_failures : au moins 3 refus et 20 % des paiements tentés ;
             order_spike : au moins 20 commandes et 3 fois la moyenne par 5 minutes de l'heure précédente.
           items:
             type: object
@@ -284,7 +284,7 @@ components:
               raised_at: { type: string, format: date-time, description: "Début de l'alerte en cours" }
         comparison:
           type: object
-          description: Écart avec la veille sur les heures pleines terminées (docs/kpi-definitions.md, règle R5)
+          description: Écart avec la veille sur les heures pleines terminées (règle R5)
           required: [status, until, history_as_of, kpis]
           properties:
             status: { $ref: "#/components/schemas/HistoryStatus" }

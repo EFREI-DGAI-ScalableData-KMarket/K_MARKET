@@ -24,12 +24,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven                     # dépendances Maven gardées d'un run à l'autre (clé : les pom.xml)
-
       - name: "Générer le .env (depuis .env.example : secrets aléatoires, autres valeurs reprises)"
         run: |
           bash scripts/gen-env.sh > .env
@@ -87,24 +81,11 @@ jobs:
       - name: Tests du service Dashboard
         run: make test-dashboard
 
-      - name: Tests du service Auth (contrôleur, dont /auth/verify)
-        run: cd services/auth-service && ./mvnw -B -ntp test -Dtest=AuthControllerTest
-
-      # Tests Java sans Docker : contrôleurs (@WebMvcTest), clients HTTP (MockRestServiceServer), résilience.
-      # Les tests *IntegrationTest (Testcontainers) restent à lancer en local avec ./mvnw test.
-      - name: Tests du service Commandes (contrôleur, clients, résilience)
-        run: >-
-          cd services/orders-service && ./mvnw -B -ntp test
-          -Dtest=OrderControllerTest,OrderStatusTest,CatalogGraphQlClientTest,StockRestClientTest,PaymentRestClientTest,ResilientProductCatalogTest,ResilientStockClientTest,ResilientPaymentClientTest
-
-      - name: Tests du service Paiement (contrôleur)
-        run: cd services/payment-service && ./mvnw -B -ntp test -Dtest=PaymentControllerTest
-
       - name: Parcours complet (visiteur → client → commande payée → préparation), via la gateway
         run: make test-e2e
 
       - name: Règles des alertes temps réel (sans Spark)
-        run: python spark/tests/test_activity_alerts.py
+        run: python data/spark/tests/test_activity_alerts.py
 
       - name: Logs des conteneurs (en cas d'échec)
         if: failure()
@@ -113,6 +94,26 @@ jobs:
       - name: Arrêter la pile
         if: always()
         run: docker compose down -v
+
+  # Tous les tests Java, Testcontainers compris (PostgreSQL et Kafka jetables) : un job par service, en parallèle.
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [auth-service, orders-service, payment-service]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - run: ./mvnw -B -ntp test
 
   # Tests unitaires de l'interface (fonctions de calcul et d'affichage) : sans la pile, en parallèle du job ci-dessus.
   ui:

@@ -1,15 +1,4 @@
-/**
- * Session utilisateur (auth-api).
- *
- * - Access token (JWT, 15 min) : en mémoire seulement.
- * - Refresh token (usage unique, 30 j) : en sessionStorage, pour que la session survive
- *   au rechargement de la page (pas à la fermeture de l'onglet).
- *   Limite assumée (ADR du front) : un script injecté (XSS) pourrait le lire. Un cookie
- *   httpOnly supprimerait ce risque mais demande une modification d'auth-api.
- *
- * Le refresh est partagé : si plusieurs appels reçoivent un 401 en même temps, un seul
- * POST /auth/refresh part et tous l'attendent (le refresh token ne sert qu'une fois).
- */
+// Access token en mémoire seulement ; refresh token (usage unique) en sessionStorage pour survivre au rechargement.
 import { useSyncExternalStore } from 'react';
 import { GESTION_LOGIN, SHOP_LOGIN, isGestionPath } from '../app/paths';
 export type Role = 'admin' | 'catalog_manager' | 'analyst' | 'logistics' | 'service_account' | 'customer';
@@ -23,11 +12,6 @@ let refreshing: Promise<boolean> | null = null;
 let redirecting = false;
 let email: string | null = null;
 
-/**
- * Session observable par les composants (en-tête de la boutique) : instantané recalculé
- * à chaque connexion, renouvellement ou déconnexion, puis abonnés prévenus.
- * Même mécanisme que le panier (useSyncExternalStore).
- */
 export type Session = { subject: string | null; email: string | null; roles: Role[] } | null;
 let snapshot: Session = null;
 const listeners = new Set<() => void>();
@@ -42,7 +26,6 @@ function subscribe(notify: () => void) {
   return () => listeners.delete(notify);
 }
 
-/** Session courante, mise à jour automatiquement (null : visiteur non connecté). */
 export function useSession(): Session {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
@@ -56,9 +39,6 @@ function storeTokens(pair: TokenPair): void {
   if (pair.refresh_token) sessionStorage.setItem(REFRESH_KEY, pair.refresh_token);
 }
 
-/**
- * GET /auth/me : l'email n'est pas dans le jeton
- */
 async function loadProfile(): Promise<void> {
   if (!token || email) return;
   try {
@@ -78,9 +58,6 @@ function clearSession(): void {
   publish();
 }
 
-
-
-/** POST /auth/login. Lève une Error dont le message est prêt à afficher. */
 export async function login(emailAddress: string, password: string): Promise<void> {
   let res: Response;
   try {
@@ -109,8 +86,7 @@ export async function login(emailAddress: string, password: string): Promise<voi
   publish();
 }
 
-
-/** Obtient un nouvel access token. Un seul appel réseau, même si plusieurs requêtes le demandent. */
+// Un seul appel réseau, même si plusieurs requêtes demandent un nouveau jeton.
 export function refresh(): Promise<boolean> {
   refreshing ??= doRefresh().finally(() => {
     refreshing = null;
@@ -141,14 +117,12 @@ async function doRefresh(): Promise<boolean> {
   }
 }
 
-/** Vrai si un access token valide est disponible (en le renouvelant si besoin). Utilisé par le routeur. */
 export async function ensureSession(): Promise<boolean> {
   const exp = claims().exp;
   if (token && typeof exp === 'number' && exp * 1000 > Date.now() + 10_000) return true;
   return refresh();
 }
 
-/** Révoque les refresh tokens côté serveur (au mieux) puis efface la session locale. */
 export async function logout(): Promise<void> {
   if (await ensureSession()) {
     try {
@@ -160,10 +134,6 @@ export async function logout(): Promise<void> {
   clearSession();
 }
 
-/**
- * Session perdue en cours d'utilisation : retour à la page de connexion, puis à la page courante.
- * Dans la boutique, c'est la connexion client ; dans l'espace de gestion, celle de l'équipe.
- */
 export function sessionExpired(): void {
   clearSession();
   const loginPage = isGestionPath(location.pathname) ? GESTION_LOGIN : SHOP_LOGIN;
@@ -172,7 +142,7 @@ export function sessionExpired(): void {
   location.assign(`${loginPage}?next=${encodeURIComponent(location.pathname + location.search)}`);
 }
 
-/** Claims du JWT, décodés sans vérification (affichage seulement : c'est l'API qui décide, 401/403). */
+// Décodé sans vérification : pour l'affichage seulement, c'est l'API qui décide (401/403).
 function claims(): { sub?: unknown; roles?: unknown; exp?: unknown } {
   if (!token) return {};
   try {
@@ -183,19 +153,16 @@ function claims(): { sub?: unknown; roles?: unknown; exp?: unknown } {
   }
 }
 
-/** Rôles du claim `roles`, pour masquer une action vouée au 403. */
 export function getRoles(): Role[] {
   const roles = claims().roles;
   return Array.isArray(roles) ? (roles as Role[]) : [];
 }
 
-/** Identifiant de l'utilisateur (claim `sub`). */
 export function getSubject(): string | null {
   const sub = claims().sub;
   return typeof sub === 'string' ? sub : null;
 }
 
-/** Email de l'utilisateur, chargé par GET /auth/me (il n'est pas dans le jeton). */
 export function getEmail(): string | null {
   return email;
 }

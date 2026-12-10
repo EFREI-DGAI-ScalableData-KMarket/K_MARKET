@@ -1,13 +1,4 @@
-"""Relais de l'outbox : publie dans Kafka les événements écrits dans inventory.outbox.
-
-Lancement : python -m app.outbox_relay   (service `stock-outbox-relay` du compose, profil "stream")
-
-Garantie « au moins une fois » (at-least-once) :
-- un lot est lu avec FOR UPDATE SKIP LOCKED (plusieurs relais possibles sans double lecture) ;
-- il n'est marqué publié qu'après l'accusé de réception de Kafka (acks=all) ;
-- si Kafka est arrêté, la transaction est annulée et le lot sera retenté : rien n'est perdu,
-  mais un événement peut être publié deux fois -> les consommateurs dédupliquent sur event_id.
-"""
+# Au moins une fois : un lot n'est marqué publié qu'après l'ack de Kafka ; les consommateurs dédupliquent sur event_id.
 import json
 import logging
 import os
@@ -27,14 +18,12 @@ IDLE_SLEEP_S = 1.0
 ERROR_SLEEP_S = 5.0
 RETENTION = "7 days"            # événements publiés conservés 7 jours dans l'outbox (Kafka les garde aussi)
 PURGE_EVERY_S = 3600
-METRICS_PORT = 9100             # /metrics lu par Prometheus
+METRICS_PORT = 9100
 
-# Métriques Prometheus du relais (débit Kafka et retard de publication)
 PUBLISHED = Counter("outbox_events_published_total", "Événements publiés dans Kafka", ["topic"])
 FAILURES = Counter("outbox_publish_failures_total", "Lots non publiés (Kafka ou PostgreSQL indisponible)")
 PENDING = Gauge("outbox_pending_events", "Événements en attente de publication dans inventory.outbox")
 LAST_SUCCESS = Gauge("outbox_last_success_timestamp_seconds", "Horodatage du dernier lot publié")
-# Même métrique que les autres services (page « Données », alerte TaskLate) : dernière purge réussie.
 TASK_LAST_SUCCESS = Gauge("kmarket_task_last_success_timestamp_seconds",
                           "Heure (epoch, s) de la dernière réussite d'une tâche planifiée", ["task"])
 
@@ -49,7 +38,6 @@ def make_producer() -> Producer:
 
 
 def publish_batch(conn, producer) -> int:
-    """Publie un lot ; renvoie le nombre d'événements publiés. Lève une exception si Kafka échoue."""
     rows = conn.execute(
         "SELECT id, topic, event_key, payload FROM inventory.outbox "
         "WHERE published_at IS NULL ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED", (BATCH_SIZE,)).fetchall()
@@ -82,7 +70,6 @@ def count_pending(conn) -> int:
 
 
 def purge_published(conn) -> int:
-    """Supprime les événements publiés depuis plus de RETENTION. Un événement en attente n'est jamais supprimé."""
     return conn.execute("DELETE FROM inventory.outbox WHERE published_at < now() - %s::interval",
                         (RETENTION,)).rowcount
 

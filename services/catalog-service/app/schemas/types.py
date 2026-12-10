@@ -1,4 +1,3 @@
-"""Types GraphQL du catalogue — alignés sur contracts/catalog.graphql."""
 import typing
 from datetime import datetime
 from enum import Enum
@@ -8,7 +7,6 @@ import strawberry
 from strawberry.scalars import JSON
 
 
-#  enums (valeurs = celles stockées dans MongoDB)
 @strawberry.enum
 class Category(Enum):
     Album = "Album"
@@ -49,7 +47,6 @@ class Langue(Enum):
     ko = "ko"
 
 
-#  attributs par catégorie
 @strawberry.type
 class AlbumAttributes:
     artist: str
@@ -118,7 +115,6 @@ ATTRIBUTE_TYPES = {
 }
 
 
-#  produit
 @strawberry.type
 class Product:
     product_id: int
@@ -140,7 +136,6 @@ class ProductPage:
     has_more: bool
 
 
-#  inputs
 @strawberry.input
 class ProductFilter:
     category: Optional[Category] = None
@@ -176,7 +171,6 @@ class ProductUpdateInput:
     description: Optional[str] = strawberry.UNSET
 
 
-#  conversion document MongoDB -> types GraphQL
 def _enum_of(hint) -> type[Enum] | None:
     for candidate in (hint, *typing.get_args(hint)):
         if isinstance(candidate, type) and issubclass(candidate, Enum):
@@ -185,7 +179,6 @@ def _enum_of(hint) -> type[Enum] | None:
 
 
 def _build(cls, data: dict):
-    """Instancie un type Strawberry à partir d'un dict, en convertissant les enums et en ignorant les clés inconnues."""
     kwargs = {}
     for name, hint in typing.get_type_hints(cls).items():
         if name in data:

@@ -15,18 +15,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResilientStockClientTest {
-
     private final AtomicInteger reserveCalls =
             new AtomicInteger();
 
-    // Fake Stock Service: always returns UNCERTAIN.
     private final StockClient delegate = new StockClient() {
-
         @Override
         public StockReservationOutcome reserve(
                 int orderId,
                 List<OrderItem> lines) {
-
             reserveCalls.incrementAndGet();
             return StockReservationOutcome.UNCERTAIN;
         }
@@ -87,7 +83,6 @@ class ResilientStockClientTest {
                 result
         );
 
-        // One invocation -> only one delegate call.
         assertEquals(1, reserveCalls.get());
     }
 
@@ -101,11 +96,9 @@ class ResilientStockClientTest {
                 newBulkhead()
         );
 
-        // Both calls return UNCERTAIN.
         client.reserve(7, List.of());
         client.reserve(8, List.of());
 
-        // The breaker records two technical failures.
         assertEquals(
                 CircuitBreaker.State.OPEN,
                 breaker.getState()
@@ -113,7 +106,6 @@ class ResilientStockClientTest {
 
         assertEquals(2, reserveCalls.get());
 
-        // Third call: breaker OPEN -> no Stock request.
         var result = client.reserve(9, List.of());
 
         assertEquals(
@@ -121,7 +113,6 @@ class ResilientStockClientTest {
                 result
         );
 
-        // Still 2, not 3!
         assertEquals(2, reserveCalls.get());
     }
 
@@ -141,7 +132,6 @@ class ResilientStockClientTest {
                 bulkhead
         );
 
-        // Occupy the only available slot.
         assertTrue(bulkhead.tryAcquirePermission());
 
         try {
@@ -152,9 +142,7 @@ class ResilientStockClientTest {
                     result
             );
 
-            // Request never reaches Stock.
             assertEquals(0, reserveCalls.get());
-
         } finally {
             bulkhead.releasePermission();
         }

@@ -1,13 +1,3 @@
-"""Tests d'intégration du service Stock (contrat : contracts/inventory.openapi.yaml).
-
-Prérequis : pile lancée (`make up`) et seed terminé. Lancement : `make test-stock`.
-Les appels passent par la gateway ; seul /health est appelé en direct (non routé par Traefik).
-Rejouable sans `make reseed` : order_id aléatoires, réservations libérées en fin de test.
-Traces laissées : des expéditions, des réservations et des lignes de stock pour des ids de test (>= 900 000 000),
-supprimées à la fin de `make test-stock` (cible clean-test-data, aussi lançable seule).
-
-Variables : JWT_SECRET (obligatoire), STOCK_BASE_URL, STOCK_DIRECT_URL.
-"""
 import os
 import random
 import time
@@ -39,7 +29,6 @@ ADMIN = token("admin")
 
 
 def assert_error(r: httpx.Response, status: int, code: str):
-    """Toute erreur respecte le schéma `Error` du contrat."""
     assert r.status_code == status, r.text
     body = r.json()
     assert body["code"] == code
@@ -47,7 +36,6 @@ def assert_error(r: httpx.Response, status: int, code: str):
     assert body["request_id"]
 
 
-#  fixtures
 @pytest.fixture(scope="session")
 def api():
     with httpx.Client(base_url=BASE, timeout=10) as client:
@@ -64,7 +52,6 @@ def warehouse_qty(api, product_id: int) -> dict[int, int]:
 
 
 def find_product(api, predicate, exclude=()) -> int:
-    """Premier produit du seed (ids 1..300) dont le stock par entrepôt vérifie `predicate`."""
     for pid in range(1, 301):
         if pid in exclude:
             continue
@@ -76,13 +63,11 @@ def find_product(api, predicate, exclude=()) -> int:
 
 @pytest.fixture(scope="session")
 def stocked_product(api) -> int:
-    """Produit avec au moins 20 unités dans un entrepôt."""
     return find_product(api, lambda q: max(q.values(), default=0) >= 20)
 
 
 @pytest.fixture(scope="session")
 def second_product(api, stocked_product) -> int:
-    """Autre produit, avec au moins 5 unités dans un entrepôt."""
     return find_product(api, lambda q: max(q.values(), default=0) >= 5, exclude={stocked_product})
 
 
@@ -91,7 +76,6 @@ def warehouse_id(api) -> int:
     return api.get("/warehouses", headers=LOGISTICS).json()[0]["id"]
 
 
-#  santé et sécurité
 def test_health_sans_jeton():
     r = httpx.get(f"{DIRECT}/health", timeout=5)
     assert r.status_code == 200
@@ -124,14 +108,12 @@ def test_403_role_insuffisant(api, stocked_product):
 
 
 def test_matrice_des_droits_lecture(api, stocked_product):
-    """Matrice du sujet : catalog_manager et analyst lisent les stocks ; analyst lit les entrepôts."""
     for role in ("admin", "logistics", "analyst", "catalog_manager", "service_account"):
         assert api.get(f"/stock/{stocked_product}", headers=token(role)).status_code == 200, role
     for role in ("admin", "logistics", "analyst"):
         assert api.get("/warehouses", headers=token(role)).status_code == 200, role
 
 
-#  entrepôts
 def test_warehouses(api):
     r = api.get("/warehouses", headers=LOGISTICS)
     assert r.status_code == 200
@@ -144,7 +126,6 @@ def test_warehouses(api):
     assert any(w["status"] == "near_full" for w in warehouses), "le seed prévoit un entrepôt au-dessus de 90 %"
 
 
-#  lecture du stock
 def test_stock_summary(api, stocked_product):
     r = api.get(f"/stock/{stocked_product}", headers=SERVICE)
     assert r.status_code == 200
@@ -166,7 +147,6 @@ def test_stock_par_entrepot(api, stocked_product):
     assert_error(api.get(f"/stock/{stocked_product}/warehouses/999999", headers=LOGISTICS), 404, "NOT_FOUND")
 
 
-#  mise à jour du stock (réapprovisionnement)
 def test_mise_a_jour_du_stock(api, stocked_product):
     wid, original = next(iter(warehouse_qty(api, stocked_product).items()))
     try:
@@ -187,7 +167,6 @@ def test_mise_a_jour_du_stock_erreurs(api, stocked_product):
                  400, "BAD_REQUEST")
 
 
-#  création du stock
 def test_create_stock(api, warehouse_id):
     pid = new_id()
     body = {"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0}   # 0 : n'altère pas le remplissage
@@ -211,7 +190,6 @@ def test_create_stock_corps_invalide(api, warehouse_id):
 
 
 def test_create_stock_par_logistics(api, warehouse_id):
-    """Ajouter un article dans un entrepôt où il n'a pas encore de stock (onglet Catalogue ou Logistique)."""
     pid = new_id()
     r = api.post("/stock", headers=LOGISTICS, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0})
     assert r.status_code == 201, r.text
@@ -220,7 +198,6 @@ def test_create_stock_par_logistics(api, warehouse_id):
 
 
 def test_capacite_de_l_entrepot(api, warehouse_id):
-    """Au-delà de la capacité, une entrée de stock est refusée (409) ; l'entrepôt ne bouge pas."""
     w = next(x for x in api.get("/warehouses", headers=LOGISTICS).json() if x["id"] == warehouse_id)
     free = w["capacity_units"] - w["used_units"]
     pid = new_id()
@@ -234,7 +211,6 @@ def test_capacite_de_l_entrepot(api, warehouse_id):
     assert after["used_units"] <= w["capacity_units"]
 
 
-#  suppression du stock d'un produit (deleteProduct au catalogue)
 def test_delete_stock(api, warehouse_id):
     pid = new_id()
     assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 0}).status_code == 201
@@ -261,7 +237,6 @@ def test_delete_stock_refuse_si_reservation_en_cours(api, warehouse_id):
     assert api.delete(f"/stock/{pid}", headers=SERVICE).status_code == 204
 
 
-#  Saga : reserve / commit / release
 def test_cycle_reserve_commit_release(api, stocked_product):
     order_id, pid = new_id(), stocked_product
     before = total_stock(api, pid)
@@ -339,7 +314,6 @@ def test_commit_release_commande_inconnue(api):
 
 
 def test_reserve_concurrent_sans_survente(api):
-    """Plusieurs commandes simultanées visent tout le stock d'un produit : aucune survente."""
     pid = find_product(api, lambda q: 2 <= max(q.values(), default=0) <= 30)
     before = warehouse_qty(api, pid)
     q = max(before.values())                                    # chaque commande veut tout un entrepôt
@@ -365,7 +339,6 @@ def test_reserve_concurrent_sans_survente(api):
     assert warehouse_qty(api, pid) == before
 
 
-#  expéditions
 def test_cycle_expedition(api, warehouse_id):
     order_id = new_id()
     r = api.post("/shipments", headers=LOGISTICS, json={"order_id": order_id, "warehouse_id": warehouse_id})
@@ -391,7 +364,6 @@ def test_cycle_expedition(api, warehouse_id):
 
 
 def test_expedition_creee_par_orders_service(api, warehouse_id):
-    """orders-service (service_account) crée l'expédition sans entrepôt : celui de la réservation est retenu."""
     pid, order_id = new_id(), new_id()
     assert api.post("/stock", headers=SERVICE, json={"product_id": pid, "warehouse_id": warehouse_id, "quantity": 2}).status_code == 201
     assert api.post("/stock/reserve", headers=SERVICE,
@@ -434,7 +406,6 @@ def test_liste_expeditions_filtre_et_pagination(api):
     assert_error(api.get("/shipments", headers=LOGISTICS, params={"limit": 500}), 400, "BAD_REQUEST")
 
 
-#  métriques
 def test_metriques_prometheus(api):
     api.get("/warehouses", headers=LOGISTICS)                           # au moins une requête comptée
     r = httpx.get(DIRECT.rsplit("/v1", 1)[0] + "/metrics", timeout=5)
@@ -442,7 +413,6 @@ def test_metriques_prometheus(api):
     assert "http_requests_total" in r.text and "http_request_duration_seconds" in r.text
 
 
-#  lecture groupée, stocks bas, noms d'entrepôts
 def test_lecture_groupee(api, stocked_product, second_product):
     unknown = new_id()
     r = api.get("/stock", headers=token("catalog_manager"),

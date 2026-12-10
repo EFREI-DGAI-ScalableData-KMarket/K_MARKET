@@ -5,9 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Unit tests for {@link OrderStatus} parsing and transition rules. */
 class OrderStatusTest {
-
     @Test
     void fromValue_isCaseInsensitiveAndTrimmed() {
         assertThat(OrderStatus.fromValue("  Paid ")).isEqualTo(OrderStatus.PAID);

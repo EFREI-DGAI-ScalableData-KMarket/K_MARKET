@@ -7,12 +7,6 @@ import { historyOf, pct, sparkline } from './fill';
 import { ShipmentsTable } from './ShipmentsTable';
 import { StockRisks } from './StockRisks';
 
-/**
- * Onglet Logistique, dans l'ordre des questions du logisticien (sujet : rôle logistics) :
- * 1. un entrepôt va-t-il déborder ? (remplissage en direct, alerte au-dessus de 90 %, courbe du lake) ;
- * 2. un produit va-t-il manquer ? (ruptures proches du flux, produits déjà en rupture, réapprovisionnement) ;
- * 3. quelles expéditions faire avancer ? (service Stock, en direct).
- */
 export function LogisticsPage() {
   const canRead = can(getRoles(), 'warehouses.read');
 
@@ -36,7 +30,6 @@ export function LogisticsPage() {
   );
 }
 
-/** Remplissage : état courant du flux temps réel, courbes du data lake. */
 function WarehousesSection() {
   const logistics = useLogistics();
   const data = logistics.data;
@@ -108,7 +101,6 @@ function WarehouseCard({ warehouse: w, history, threshold }: { warehouse: Wareho
         className="relative h-2.5 overflow-hidden rounded-full bg-surface-2"
       >
         <div className={`h-full rounded-full ${full ? 'bg-warn' : 'bg-accent'}`} style={{ width }} />
-        {/* Repère du seuil d'alerte */}
         <div aria-hidden="true" className="absolute top-0 h-full w-0.5 bg-ink/40" style={{ left: `${threshold * 100}%` }} />
       </div>
       <span className="text-xs text-muted">

@@ -5,12 +5,10 @@ import { getRoles, login, logout } from '../../auth/auth';
 import { GESTION, safeShopNext } from '../../app/paths';
 import { Button, Notice, fieldClass } from '../../ui/ui';
 
-/** Comptes clients créés par seed/seed.py (mot de passe : DEMO_PASSWORD). Absents du build de production. */
 const DEMO_CUSTOMERS = import.meta.env.DEV
   ? ['client1@market.test', 'client2@market.test', 'client3@market.test']
   : [];
 
-/** Connexion d'un client (rôle customer). Un compte de l'équipe est renvoyé vers l'espace staff. */
 export function ShopLoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();

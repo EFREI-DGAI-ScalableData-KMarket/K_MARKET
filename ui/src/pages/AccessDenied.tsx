@@ -4,7 +4,6 @@ import { ROLE_LABELS, TAB_LABELS, reservedTo, type Tab } from '../auth/permissio
 import { Badge } from '../ui/ui';
 import { GESTION } from '../app/paths';
 
-/** Onglet interdit atteint par son adresse (le lien du menu, lui, est grisé). Le refus réel reste celui de l'API (403). */
 export function AccessDenied({ tab }: { tab: Tab }) {
   const roles = getRoles();
   return (

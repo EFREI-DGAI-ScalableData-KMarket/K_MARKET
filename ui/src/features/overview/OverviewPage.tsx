@@ -11,9 +11,9 @@ import { StockAlertItem } from './StockAlertItem';
 import { comparisonNote, comparisonText, type CardId } from './kpis';
 import { useOutOfStock } from './stockout';
 
-const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' }); // « 07 h » (axe du graphique)
+const HOUR = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', timeZone: 'Europe/Paris' });
 const PARIS_HOUR = new Intl.DateTimeFormat('fr-FR', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' });
-/** Heure de Paris en nombre (7), sans le « h » que le format français ajoute déjà (« 07 h »). */
+
 const parisHour = (iso: string) => Number(PARIS_HOUR.formatToParts(new Date(iso)).find((p) => p.type === 'hour')?.value);
 const plural = (n: number, word: string) => `${n.toLocaleString('fr-FR')} ${word}${n > 1 ? 's' : ''}`;
 const pct = (rate: number) => `${(rate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
@@ -43,7 +43,6 @@ export function OverviewPage() {
   );
 }
 
-/** Heure courante, mise à jour régulièrement : « il y a 3 min » doit vieillir même si les données ne changent pas. */
 function useNow(intervalMs: number) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -53,10 +52,6 @@ function useNow(intervalMs: number) {
   return now;
 }
 
-/**
- * État du flux temps réel. Le signal de vie (toutes les 15 s) dit si le job tourne ; data_as_of dit quand il a
- * traité son dernier événement. Sans achat, le flux reste actif : seul l'arrêt du job déclenche l'avertissement.
- */
 function Freshness({ summary }: { summary?: DashboardSummary }) {
   const now = useNow(5000);
   if (!summary) return null;
@@ -77,10 +72,6 @@ function Freshness({ summary }: { summary?: DashboardSummary }) {
   );
 }
 
-/**
- * Les 4 chiffres du jour du sujet : 3 viennent du flux temps réel, le taux de rupture des services Catalogue et Stock.
- * Chaque carte s'ouvre au clic (définition, source, heure par heure). Les 3 premières montrent l'écart avec la veille.
- */
 function Kpis({
   today,
   comparison,
@@ -121,7 +112,6 @@ function Kpis({
   );
 }
 
-/** Une seule phrase pour les trois cartes : jusqu'où va la comparaison, et quand l'heure en cours y entrera. */
 function ComparisonNote({ comparison }: { comparison?: DashboardSummary['comparison'] }) {
   if (comparison?.status !== 'ok' || !comparison.until) return null;
   return <p className="-mt-2 m-0 text-xs text-muted">{comparisonNote(parisHour(comparison.until))}</p>;
@@ -129,10 +119,6 @@ function ComparisonNote({ comparison }: { comparison?: DashboardSummary['compari
 
 const DELTA_TONE = { ok: 'text-ok', bad: 'text-bad', neutral: 'text-muted' } as const;
 
-/**
- * Comparaison avec la veille sur les mêmes heures pleines (docs/kpi-definitions.md, R5) : « +8,1 % vs hier de 0 h à
- * 7 h (hier : 149) », ou la valeur d'hier seule quand un pourcentage n'a pas de sens (hier à 0).
- */
 function Delta({ comparison, kpi }: { comparison?: DashboardSummary['comparison']; kpi: 'orders' | 'revenue_cents' | 'average_basket_cents' }) {
   if (!comparison) return null;
   if (comparison.status === 'too_early') return <span className="text-xs text-muted">Comparaison avec hier à partir de 1 h</span>;
@@ -149,7 +135,6 @@ function Delta({ comparison, kpi }: { comparison?: DashboardSummary['comparison'
   );
 }
 
-/** Commandes heure par heure depuis minuit (heure de Paris) ; les heures sans commande sont affichées à zéro. */
 function HourlyChart({ hourly }: { hourly?: DashboardSummary['hourly'] }) {
   const rows = fillHours(hourly ?? []);
   const max = Math.max(1, ...rows.map((h) => h.orders));
@@ -187,7 +172,6 @@ function HourlyChart({ hourly }: { hourly?: DashboardSummary['hourly'] }) {
   );
 }
 
-/** Complète les heures manquantes entre la première et la dernière heure reçues (une heure sans commande = 0). */
 function fillHours(hourly: DashboardSummary['hourly']) {
   if (hourly.length === 0) return [];
   const byHour = new Map(hourly.map((h) => [new Date(h.hour).getTime(), h]));
@@ -200,10 +184,6 @@ function fillHours(hourly: DashboardSummary['hourly']) {
   return rows;
 }
 
-/**
- * Alertes levées par le job temps réel : échecs de paiement et pic de commandes (5 dernières minutes),
- * ruptures proches (la plus urgente d'abord) et entrepôts au-dessus de 90 %.
- */
 function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
   const activity = summary?.activity_alerts ?? [];
   const alerts = summary?.stock_alerts ?? [];
@@ -255,11 +235,9 @@ function LiveAlerts({ summary }: { summary?: DashboardSummary }) {
   );
 }
 
-/** Échec de paiement ou pic de commandes : ce qui a été mesuré sur 5 min, comparé à quoi, depuis quand. */
 function ActivityAlertItem({ alert: a }: { alert: DashboardSummary['activity_alerts'][number] }) {
   const ref = a.reference.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
   if (a.kind === 'payment_failures') {
-    // reference = part des paiements refusés (%) : on en déduit le nombre de paiements tentés.
     const attempts = a.reference > 0 ? Math.round((a.observed * 100) / a.reference) : a.observed;
     return (
       <li className="flex items-center gap-3 rounded-2xl bg-bad-bg px-4 py-3">
@@ -288,7 +266,6 @@ function ActivityAlertItem({ alert: a }: { alert: DashboardSummary['activity_ale
   );
 }
 
-/** Taux de rupture = produits en vente sans aucune unité ÷ produits en vente (voir useOutOfStock). */
 function StockoutKpi({ selected, onClick }: { selected: boolean; onClick: () => void }) {
   const { activeCount, out, error, loading } = useOutOfStock();
   if (error) return <Kpi label="Taux de rupture" value="—" hint={error.message} selected={selected} onClick={onClick} />;
@@ -310,7 +287,6 @@ function StockoutKpi({ selected, onClick }: { selected: boolean; onClick: () => 
   );
 }
 
-/** Carte KPI cliquable : ouvre ou ferme son panneau de détail (aria-expanded, contrôle #kpi-detail). */
 function Kpi({
   label,
   value,
@@ -328,7 +304,6 @@ function Kpi({
   selected: boolean;
   onClick: () => void;
 }) {
-  // Seule la carte du taux de rupture l'utilise : rouge comme « en rupture » partout ailleurs.
   const tone = warn ? 'border-bad-bg bg-bad-bg text-bad' : 'border-line bg-surface';
   return (
     <button
@@ -347,13 +322,11 @@ function Kpi({
 }
 
 function LowStock() {
-  // Fourchette saisie (en texte, pour laisser l'utilisateur effacer un champ pendant la frappe).
   const [minInput, setMinInput] = useState('0');
   const [maxInput, setMaxInput] = useState(String(LOW_STOCK_THRESHOLD));
   const [range, setRange] = useState({ min: 0, max: LOW_STOCK_THRESHOLD });
   const rangeError = parseRange(minInput, maxInput).error;
 
-  // On n'interroge qu'une fois la saisie valide et stable (300 ms).
   useEffect(() => {
     const parsed = parseRange(minInput, maxInput);
     if (parsed.error) return;

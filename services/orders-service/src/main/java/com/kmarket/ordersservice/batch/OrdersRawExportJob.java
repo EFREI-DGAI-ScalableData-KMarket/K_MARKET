@@ -29,6 +29,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 
 @Component
 @RequiredArgsConstructor
@@ -38,7 +40,6 @@ import java.util.concurrent.atomic.AtomicLong;
         havingValue = "true"
 )
 public class OrdersRawExportJob {
-
     private final JdbcTemplate jdbcTemplate;
     private final MinioClient minioClient;
     private final ObjectMapper objectMapper;
@@ -47,21 +48,8 @@ public class OrdersRawExportJob {
     @Value("${minio.bucket:kmarket-lake}")
     private String bucket;
 
-    /**
-     * Scheduled batch:
-     * PostgreSQL -> MinIO Raw
-     *
-     * Exports:
-     * - orders.orders
-     * - orders.order_items
-     * - orders.customers (without sensitive auth data)
-     */
-    /**
-     * Rattrapage au démarrage : l'export est planifié la nuit (2 h UTC), mais une machine éteinte ou en veille
-     * à cette heure-là (Codespace) le manquerait sans que rien ne le refasse. Un export complet au démarrage
-     * garantit un instantané récent. Dans un fil à part : MinIO absent (CI, make up sans le lake) ne bloque
-     * pas le démarrage, l'échec est seulement journalisé.
-     */
+    // Rattrapage : une machine éteinte à 2 h (Codespace) raterait l'export de la nuit.
+    // Fil séparé : sans MinIO (CI, make up), le démarrage n'est pas bloqué.
     @EventListener(ApplicationReadyEvent.class)
     public void exportOnStartup() {
         Thread thread = new Thread(() -> {
@@ -80,7 +68,6 @@ public class OrdersRawExportJob {
             zone = "UTC"
     )
     public void exportOrders() throws Exception {
-
         Instant startedAt = Instant.now();
 
         String date = startedAt
@@ -94,11 +81,10 @@ public class OrdersRawExportJob {
                 .format(startedAt);
 
         log.info(
-                "Starting Orders Raw batch export: runId={}",
+                "Début de l'export raw des commandes : runId={}",
                 runId
         );
 
-        // 1. Export orders
         long ordersCount = exportTable(
                 "orders",
                 """
@@ -110,7 +96,6 @@ public class OrdersRawExportJob {
                 runId
         );
 
-        // 2. Export order items
         long itemsCount = exportTable(
                 "order_items",
                 """
@@ -122,7 +107,7 @@ public class OrdersRawExportJob {
                 runId
         );
 
-        // 3. Export customers (email is included for pseudonymization in Staging)
+        // email exporté pour être pseudonymisé en staging
         long customersCount = exportTable(
                 "customers",
                 """
@@ -134,12 +119,11 @@ public class OrdersRawExportJob {
                 runId
         );
 
-        // 4. Write manifest after all exports succeed
         writeManifest(date, runId, ordersCount, itemsCount, customersCount);
 
         heartbeat.success("orders_export");
         log.info(
-                "Orders Raw batch completed: runId={}, orders={}, items={}, customers={}",
+                "Export raw des commandes terminé : runId={}, commandes={}, lignes={}, clients={}",
                 runId,
                 ordersCount,
                 itemsCount,
@@ -147,10 +131,6 @@ public class OrdersRawExportJob {
         );
     }
 
-    /**
-     * Writes a manifest file after all exports complete successfully.
-     * This allows downstream jobs to verify batch completeness.
-     */
     private void writeManifest(
             String date,
             String runId,
@@ -158,7 +138,6 @@ public class OrdersRawExportJob {
             long itemsCount,
             long customersCount
     ) throws Exception {
-
         Map<String, Object> manifest = new LinkedHashMap<>();
         manifest.put("run_id", runId);
         manifest.put("snapshot_date", date);
@@ -185,22 +164,15 @@ public class OrdersRawExportJob {
                         .build()
         );
 
-        log.info("Manifest written: {}/{}", bucket, manifestPath);
+        log.info("Manifeste écrit : {}/{}", bucket, manifestPath);
     }
 
-    /**
-     * Exports a PostgreSQL query result to MinIO as JSONL.
-     *
-     * Each record is written as one JSON line.
-     * The file is uploaded only after writing succeeds.
-     */
     private long exportTable(
             String dataset,
             String sql,
             String date,
             String runId
     ) throws Exception {
-
         String objectName = "raw/orders/"
                 + dataset
                 + "/snapshot_date=" + date
@@ -214,11 +186,8 @@ public class OrdersRawExportJob {
         AtomicLong count = new AtomicLong();
 
         try {
-            // 1. Extract records from PostgreSQL
             try (var writer = Files.newBufferedWriter(tempFile)) {
-
                 jdbcTemplate.query(sql, (RowCallbackHandler) rs -> {
-
                     try {
                         Map<String, Object> record =
                                 new LinkedHashMap<>();
@@ -226,18 +195,15 @@ public class OrdersRawExportJob {
                         ResultSetMetaData metadata =
                                 rs.getMetaData();
 
-                        // Dynamically map all selected columns
                         for (int i = 1;
                              i <= metadata.getColumnCount();
                              i++) {
-
                             String column =
                                     metadata.getColumnLabel(i);
 
                             Object value =
                                     rs.getObject(i);
 
-                            // Convert timestamps to ISO-8601
                             if (value instanceof Timestamp ts) {
                                 value = ts.toInstant().toString();
                             } else if (value instanceof java.sql.Date d) {
@@ -255,20 +221,18 @@ public class OrdersRawExportJob {
                         writer.newLine();
 
                         count.incrementAndGet();
-
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException(ex);
+                    } catch (IOException ex) {
+                        throw new UncheckedIOException(ex);
                     }
                 });
             }
 
             log.info(
-                    "Extracted dataset={} rows={}",
+                    "Jeu extrait : dataset={} lignes={}",
                     dataset,
                     count.get()
             );
 
-            // 2. Upload JSONL file to MinIO
             minioClient.uploadObject(
                     UploadObjectArgs.builder()
                             .bucket(bucket)
@@ -279,7 +243,7 @@ public class OrdersRawExportJob {
             );
 
             log.info(
-                    "Raw export completed: dataset={}, rows={}, object={}/{}",
+                    "Export raw terminé : dataset={}, lignes={}, objet={}/{}",
                     dataset,
                     count.get(),
                     bucket,
@@ -287,9 +251,7 @@ public class OrdersRawExportJob {
             );
 
             return count.get();
-
         } finally {
-            // 3. Always delete temporary file
             Files.deleteIfExists(tempFile);
         }
     }

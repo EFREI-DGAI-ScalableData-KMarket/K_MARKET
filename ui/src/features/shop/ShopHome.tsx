@@ -6,7 +6,6 @@ import { useProducts, type ProductSummary } from '../catalog/api';
 import { cart, MAX_QUANTITY, useCart } from './cart';
 import { CATEGORIES, categoryLabel } from './labels';
 
-/** Catalogue public : produits actifs, filtre par catégorie et recherche (gardés dans l'URL, donc partageables). */
 export function ShopHome() {
   const [params, setParams] = useSearchParams();
   const category = CATEGORIES.find((c) => c.value === params.get('categorie'))?.value ?? null;
@@ -24,7 +23,7 @@ export function ShopHome() {
       if (v) p.set(k, v);
       else p.delete(k);
     }
-    if (!('page' in next)) p.delete('page'); // nouveau filtre : retour à la première page
+    if (!('page' in next)) p.delete('page');
     setParams(p);
   }
 
@@ -100,10 +99,6 @@ export function ShopHome() {
   );
 }
 
-/**
- * Tuile produit. Le bouton lit la quantité dans le panier lui-même : « Dans le panier (2) » reste affiché tant que
- * l'article y est, au lieu d'un « Ajouté ✓ » qui disparaîtrait et laisserait croire que l'ajout n'a pas marché.
- */
 function ProductTile({ product: p }: { product: ProductSummary }) {
   const inCart = useCart().find((l) => l.product_id === p.product_id)?.quantity ?? 0;
   const full = inCart >= MAX_QUANTITY;

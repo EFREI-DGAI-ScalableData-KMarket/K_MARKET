@@ -11,10 +11,7 @@ import { ProductForm, type FormOutcome } from './ProductForm';
 import { ProductView } from './ProductView';
 import { parseEurosToCents } from '../../lib/format';
 
-/**
- * Colonnes fixes (1, 2, 3 ou 4 selon la largeur) et PAGE_SIZE = 24, multiple de chacune :
- * une page pleine remplit toujours toutes ses lignes ; seule la dernière page peut être incomplète.
- */
+// 24 est un multiple de 1, 2, 3 et 4 colonnes : une page pleine remplit toutes ses lignes.
 const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 
 export function CatalogPage() {
@@ -72,7 +69,6 @@ export function CatalogPage() {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  /** Archiver / réactiver depuis le menu « ⋯ » d'une carte, avec le même message que depuis la fiche. */
   function toggleStatus(productId: number, name: string, archive: boolean) {
     statusMut.mutate(
       { productId, archive },
@@ -107,7 +103,6 @@ export function CatalogPage() {
           <h1 className="m-0 text-[28px] font-extrabold tracking-tight">Catalogue</h1>
           <p className="m-0 text-sm text-muted">{products.data ? `${total} produit${total > 1 ? 's' : ''}` : ' '}</p>
         </div>
-        {/* Visible pour tous, grisé sans le droit (D9). */}
         <Locked locked={!canWrite} reason={reservedTo('catalog.write')}>
           <Button variant="primary" disabled={!canWrite} onClick={() => setEditing('new')}>
             + Nouveau produit

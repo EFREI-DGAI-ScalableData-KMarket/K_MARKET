@@ -15,39 +15,19 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Publishes staged {@code orders.outbox} rows to Kafka (the publish half of the
- * transactional-outbox pattern, mirroring the stock-service relay).
- *
- * <p>On each tick it claims a batch of unpublished rows ({@code FOR UPDATE SKIP LOCKED}),
- * sends them to Kafka and only then stamps {@code published_at}. The send is confirmed
- * synchronously (broker ack), and the whole tick runs in one transaction: if Kafka is
- * unavailable the transaction rolls back and the batch is retried next tick. This yields
- * <em>at-least-once</em> delivery, so consumers must deduplicate on {@code event_id}.</p>
- *
- * <p>Disabled via {@code orders.outbox.relay.enabled=false} (e.g. in web-slice tests that
- * do not start Kafka).</p>
- */
 @Component
 @ConditionalOnProperty(name = "orders.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class OutboxRelay {
-
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
-    /** Max rows published per tick. */
     private static final int BATCH_SIZE = 200;
 
-    /** How long to wait for each Kafka broker acknowledgement. */
     private static final long SEND_TIMEOUT_SECONDS = 10;
 
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    /**
-     * Publishes one batch of pending events. Scheduled with a fixed delay so ticks never
-     * overlap. Returns the number of events published (also useful for tests).
-     */
     @Scheduled(fixedDelayString = "${orders.outbox.relay.poll-ms:1000}")
     @Transactional
     public int publishPendingBatch() {
@@ -58,8 +38,8 @@ public class OutboxRelay {
 
         try {
             for (OutboxEvent event : batch) {
-                // Block on the broker ack so we only mark the row published once it is durable.
                 kafkaTemplate.send(event.getTopic(), event.getEventKey(), event.getPayload())
+                        // On attend l'ack du broker avant de marquer la ligne publiée.
                         .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 event.setPublishedAt(OffsetDateTime.now());
             }
@@ -67,16 +47,15 @@ public class OutboxRelay {
             Thread.currentThread().interrupt();
             throw new OutboxPublishException("Interrupted while publishing order events", ex);
         } catch (Exception ex) {
-            // Kafka indisponible, timeout... : rollback, le lot est retenté au tick suivant.
+            // Kafka indisponible : rollback, le lot repart au tick suivant.
             throw new OutboxPublishException("Failed to publish order events to Kafka", ex);
         }
 
         outboxEventRepository.saveAll(batch);
-        log.debug("Published {} order event(s) to Kafka", batch.size());
+        log.debug("{} événement(s) de commande publié(s) dans Kafka", batch.size());
         return batch.size();
     }
 
-    /** Thrown when a batch could not be published; triggers rollback and a retry. */
     static class OutboxPublishException extends RuntimeException {
         OutboxPublishException(String message, Throwable cause) {
             super(message, cause);

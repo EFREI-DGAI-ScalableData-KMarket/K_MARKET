@@ -4,14 +4,6 @@ import { formatCents } from '../../lib/format';
 import { Button, Notice } from '../../ui/ui';
 import { PAYMENT_LIMIT_CENTS, type CheckoutFailure } from './checkout';
 
-/**
- * Étape « Paiement » du panier : un écran de paiement **simulé**, clairement présenté comme tel. Aucun numéro de
- * carte n'est demandé (un faux formulaire de carte habituerait à en saisir n'importe où). Le serveur fait tout :
- * réservation du stock, encaissement par le service Paiement de démonstration, confirmation (saga d'orders-service).
- *
- * Pendant l'attente, les trois étapes de la saga s'affichent ; après un échec, l'étape en cause est marquée et
- * les choix proposés dépendent de la cause (reason) : modifier le panier, réessayer, suivre la commande.
- */
 export function PaymentStep({
   total,
   articles,
@@ -69,10 +61,6 @@ export function PaymentStep({
 
 type StepState = 'todo' | 'running' | 'ok' | 'failed' | 'unknown';
 
-/**
- * Les trois étapes de la saga. Le serveur les enchaîne dans une seule requête : pendant l'attente, elles sont
- * « en cours » ensemble ; l'issue dit laquelle a échoué (stock → 1, paiement → 2, inconnue → 2).
- */
 function SagaSteps({ pending, failure }: { pending: boolean; failure: CheckoutFailure | null }) {
   const states: StepState[] = pending
     ? ['running', 'running', 'running']
@@ -104,7 +92,6 @@ function SagaSteps({ pending, failure }: { pending: boolean; failure: CheckoutFa
   );
 }
 
-/** Après un échec : ce qui s'est passé, ce qui a été défait (rien débité, stock rendu), et les choix. */
 function Outcome({
   failure,
   total,

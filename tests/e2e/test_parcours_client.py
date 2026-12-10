@@ -1,12 +1,3 @@
-"""Parcours complet, de bout en bout, à travers la gateway (comme l'écran) :
-
-visiteur → catalogue sans jeton → connexion client → commande (saga : catalogue, stock, paiement) → rejeu de la
-même commande (idempotence) → lecture par le client → refus pour un autre client, sans jeton et pour un rôle
-interdit → passage en préparation par la logistique (création de l'expédition dans le service Stock).
-
-Prérequis : pile lancée avec auth, catalog, stock, payment, orders et la gateway, seed terminé.
-Lancement : make test-e2e. Variables : DEMO_PASSWORD (obligatoire), BASE_URL (défaut : la gateway).
-"""
 import os
 import uuid
 
@@ -32,7 +23,6 @@ def login(api, email: str) -> dict:
 
 
 def subject(headers: dict) -> int:
-    """Identifiant du client dans le jeton (sub) : lu sans vérifier la signature, c'est la gateway qui vérifie."""
     token = headers["Authorization"].removeprefix("Bearer ")
     return int(jwt.decode(token, options={"verify_signature": False})["sub"])
 
@@ -43,7 +33,6 @@ def order_body(customer_id: int, product_id: int) -> dict:
 
 @pytest.fixture(scope="module")
 def paid_order(api):
-    """Commande payée par client1 : on essaie les produits les moins chers jusqu'à trouver du stock (422 sinon)."""
     r = api.post("/catalog", json={"query": "{ products(limit: 100) { items { product_id price_cents } } }"})
     assert r.status_code == 200, r.text                                  # catalogue lisible sans jeton
     products = sorted((p for p in r.json()["data"]["products"]["items"] if p["price_cents"] <= MAX_PRICE_CENTS),

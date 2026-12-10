@@ -8,7 +8,6 @@ import { AdjustStockDialog } from '../stock/AdjustStockDialog';
 import { useProductStock, type StockItem } from '../stock/api';
 import { stockLevel } from '../stock/levels';
 
-/** Section titrée d'une fiche produit (consultation ou modification). */
 export function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-4">
@@ -23,11 +22,6 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
 
 const DATE_TIME = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
-/**
- * Stock du produit entrepôt par entrepôt (le total des cartes est la somme de ces lignes).
- * admin et logistics peuvent ajuster chaque ligne (PUT /stock/{produit}/warehouses/{entrepôt}) et ajouter le produit
- * dans un autre entrepôt (POST /stock) ; pour les autres rôles, les boutons restent visibles mais grisés (D9).
- */
 export function StockByWarehouse({ productId }: { productId: number }) {
   const stock = useProductStock(productId);
   const canAdjust = can(getRoles(), 'stock.update');

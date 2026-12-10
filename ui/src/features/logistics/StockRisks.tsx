@@ -6,12 +6,6 @@ import { useOutOfStock } from '../overview/stockout';
 import { Badge, Notice } from '../../ui/ui';
 import { ProductStockPanel } from './ProductStockPanel';
 
-/**
- * « Un produit va-t-il manquer ? » (besoin du rôle logistics dans le sujet) :
- * - ruptures proches, levées par le job temps réel (mêmes alertes que la Vue d'ensemble) ;
- * - produits en vente déjà à 0, tous entrepôts (services Stock et Catalogue).
- * Un clic ouvre le stock du produit pour le réapprovisionner.
- */
 export function StockRisks() {
   const summary = useDashboardSummary();
   const outOfStock = useOutOfStock();
@@ -45,7 +39,6 @@ export function StockRisks() {
         <p className="m-0 text-sm text-muted">Aucun produit en rupture ni sur le point de l'être.</p>
       ) : (
         <ul className="m-0 grid max-h-[340px] list-none grid-cols-1 gap-2 overflow-y-auto p-0 lg:grid-cols-2">
-          {/* En rupture d'abord : le cas le plus grave. */}
           {empty.map((p) => (
             <li key={`z${p.product_id}`}>
               <button
